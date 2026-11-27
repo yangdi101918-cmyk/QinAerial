@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>秦·Aerial 手机配置台</title>
+<style>
+  :root {
+    --bg: #0b132b;
+    --surface: #141e36;
+    --surface-2: #1c2844;
+    --border: rgba(255,255,255,.10);
+    --text: #f8fafc;
+    --sub: #94a3b8;
+    --tab-text: #cbd5e1;
+    --accent: #38bdf8;
+    --accent-on: #082f49;
+    --btn-bg: #243456;
+    --btn-text: #f8fafc;
+    --warn-bg: #334155;
+    --warn-text: #fda4af;
+    --icon-bg: #1e293b;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #e2e8f0;
+      --border: rgba(15,23,42,.08);
+      --text: #0f172a;
+      --sub: #64748b;
+      --tab-text: #475569;
+      --accent: #0ea5e9;
+      --accent-on: #ffffff;
+      --btn-bg: #e2e8f0;
+      --btn-text: #1e293b;
+      --warn-bg: #fff1f2;
+      --warn-text: #e11d48;
+      --icon-bg: #e2e8f0;
+    }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Segoe UI",sans-serif; background:var(--bg); color:var(--text); -webkit-overflow-scrolling:touch; }
+  header { padding:16px 20px; background:var(--surface); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:10; }
+  h1 { margin:0; font-size:18px; }
+  .sub { font-size:12px; color:var(--sub); margin-top:4px; }
+  .tabs { display:flex; gap:8px; padding:12px 16px; }
+  .tab { flex:1; text-align:center; padding:10px; border-radius:12px; background:var(--surface-2); color:var(--tab-text); font-weight:600; cursor:pointer; }
+  .tab.active { background:var(--accent); color:var(--accent-on); }
+  .wrap { padding:0 16px 32px; }
+  .search { width:100%; padding:10px 14px; border-radius:12px; border:1px solid var(--border); background:var(--surface); color:var(--text); margin-bottom:12px; font-size:15px; outline:none; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:14px; margin-bottom:12px; }
+  .row { display:flex; align-items:center; gap:12px; }
+  .icon { width:54px; height:54px; border-radius:14px; object-fit:cover; background:var(--icon-bg); flex-shrink:0; }
+  .info { flex:1; min-width:0; }
+  .title { font-weight:600; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pkg { font-size:11px; color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  button, label.btn { border:none; border-radius:10px; padding:7px 12px; font-size:13px; font-weight:600; background:var(--btn-bg); color:var(--btn-text); cursor:pointer; display:inline-block; }
+  button.primary, label.btn.primary { background:var(--accent); color:var(--accent-on); }
+  button.warn { background:var(--warn-bg); color:var(--warn-text); }
+  input[type=file] { display:none; }
+  .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--accent); color:var(--accent-on); padding:10px 18px; border-radius:20px; font-weight:600; display:none; z-index:99; }
+</style>
+</head>
+<body>
+<header>
+  <h1>秦·Aerial 手机远程配置台</h1>
+  <div class="sub">修改图标、名称和壁纸后，车机桌面实时生效</div>
+</header>
+<div class="tabs">
+  <div id="tab-apps" class="tab active" onclick="switchTab('apps')">应用图标与名称</div>
+  <div id="tab-wall" class="tab" onclick="switchTab('wall')">自定义壁纸</div>
+</div>
+<div id="panel-apps" class="wrap">
+  <input id="q" class="search" placeholder="搜索应用名称或包名..." oninput="renderApps()" />
+  <div id="app-list">加载中...</div>
+</div>
+<div id="panel-wall" class="wrap" style="display:none;">
+  <div class="card">
+    <div class="title">桌面自定义壁纸</div>
+    <div class="pkg" id="wall-status">检查中...</div>
+    <div class="pkg">仅需上传 1 张壁纸，车机切换白天浅色 / 夜间深色时自动调暗护眼或提亮通透</div>
+    <div class="actions">
+      <label class="btn primary">选择图片上传<input type="file" accept="image/*" onchange="uploadWall(event)" /></label>
+      <button class="warn" onclick="resetWall()">恢复内置壁纸</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+<script>
+let allApps = [];
+let ts = Date.now();
+function showToast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; setTimeout(()=>t.style.display='none',1800); }
+function switchTab(name){
+  document.getElementById('tab-apps').className='tab'+(name==='apps'?' active':'');
+  document.getElementById('tab-wall').className='tab'+(name==='wall'?' active':'');
+  document.getElementById('panel-apps').style.display=name==='apps'?'block':'none';
+  document.getElementById('panel-wall').style.display=name==='wall'?'block':'none';
+}
+async function loadData(){
+  const res = await fetch('/api/apps');
+  const data = await res.json();
+  allApps = data.apps || [];
+  document.getElementById('wall-status').textContent = data.hasWallpaper ? '已上传自定义壁纸（昼夜自动调色）' : '当前使用内置 Celosia 渐变壁纸';
+  ts = Date.now();
+  renderApps();
+}
+function renderApps(){
+  const kw = (document.getElementById('q').value || '').toLowerCase();
+  const list = allApps.filter(a => a.displayLabel.toLowerCase().includes(kw) || a.pkg.toLowerCase().includes(kw));
+  document.getElementById('app-list').innerHTML = list.map(a => `
+    <div class="card">
+      <div class="row">
+        <img class="icon" src="/api/icon?pkg=${encodeURIComponent(a.pkg)}&t=${ts}" />
+        <div class="info">
+          <div class="title">${a.displayLabel}${a.pinned?' · 已置顶':''}${a.hidden?' · 已隐藏':''}</div>
+          <div class="pkg">${a.pkg}</div>
+        </div>
+      </div>
+      <div class="actions">
+        <label class="btn primary">换图标<input type="file" accept="image/*" onchange="uploadIcon(event,'${a.pkg}')" /></label>
+        ${a.hasCustomIcon ? `<button class="warn" onclick="resetIcon('${a.pkg}')">还原图标</button>` : ''}
+        <button onclick="renameApp('${a.pkg}','${a.displayLabel.replace(/['"\\]/g,'')}')">改名称</button>
+        <button onclick="toggleMeta('${a.pkg}','pinned',${!a.pinned})">${a.pinned?'取消置顶':'置顶主页'}</button>
+        <button onclick="toggleMeta('${a.pkg}','hidden',${!a.hidden})">${a.hidden?'取消隐藏':'隐藏应用'}</button>
+      </div>
+    </div>`).join('');
+}
+function resizeFile(file, maxEdge, mime, quality){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.width, h = img.height;
+        if(w > maxEdge || h > maxEdge){
+          const r = maxEdge / Math.max(w, h);
+          w = Math.round(w * r); h = Math.round(h * r);
+        }
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL(mime, quality));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+async function uploadIcon(ev, pkg){
+  const file = ev.target.files[0]; if(!file) return;
+  showToast('正在高质量压缩上传图标...');
+  const b64 = await resizeFile(file, 320, 'image/png', 0.95);
+  const r = await fetch('/api/app/icon', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pkg, imageBase64:b64})});
+  showToast(r.ok ? '图标已更新到车机' : '上传失败，请重试');
+  loadData();
+}
+async function resetIcon(pkg){
+  await fetch('/api/app/icon/reset', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pkg})});
+  showToast('已还原默认图标');
+  loadData();
+}
+async function renameApp(pkg, current){
+  const name = prompt('输入新的显示名称（留空则恢复原名）：', current);
+  if(name === null) return;
+  await fetch('/api/app/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pkg, customLabel:name})});
+  showToast('名称已保存');
+  loadData();
+}
+async function toggleMeta(pkg, field, value){
+  const body = {pkg}; body[field] = value;
+  await fetch('/api/app/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  showToast('已更新');
+  loadData();
+}
+async function uploadWall(ev){
+  const file = ev.target.files[0]; if(!file) return;
+  showToast('正在上传壁纸...');
+  const b64 = await resizeFile(file, 1280, 'image/jpeg', 0.88);
+  const r = await fetch('/api/wallpaper', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({imageBase64:b64})});
+  showToast(r.ok ? '壁纸已同步到车机（昼夜自动适配）' : '壁纸上传失败，请重试');
+  loadData();
+}
+async function resetWall(){
+  await fetch('/api/wallpaper/reset', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({})});
+  showToast('已恢复内置壁纸');
+  loadData();
+}
+loadData();
+</script>
+</body>
+</html>

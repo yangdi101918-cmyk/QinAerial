@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">秦·Aerial 桌面</string>
+    <string name="media_service_label">秦·CarPlay 媒体卡片联动</string>
+    <string name="guard_service_label">秦·CarPlay 桌面守护（可选）</string>
+    <string name="guard_service_desc">仅监测前台窗口包名以在休眠唤醒后返回桌面，不读取屏幕内容，严格放行倒车影像、原厂空调浮窗与车辆设置。</string>
+</resources>
