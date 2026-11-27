@@ -25,14 +25,14 @@ data class LiquidGlassPalette(
     val evGreen: Color
 )
 
-fun liquidGlassPalette(isDark: Boolean): LiquidGlassPalette = if (isDark) {
+fun liquidGlassPalette(isDark: Boolean, frostedCards: Boolean = true): LiquidGlassPalette = if (isDark) {
     LiquidGlassPalette(
-        // 细腻克制的深色磨砂玻璃：层次清晰、无多余炫光，行车耐看
-        glassTop = Color(0xA6162034),
-        glassBottom = Color(0xB80F172A),
-        innerSurface = Color(0x1EFFFFFF),
-        borderTop = Color(0x26FFFFFF),
-        borderBottom = Color(0x1CFFFFFF),
+        // 深色：磨砂玻璃（半透明） vs 纯净实色卡片
+        glassTop = if (frostedCards) Color(0xA6162034) else Color(0xFF161F31),
+        glassBottom = if (frostedCards) Color(0xB80F172A) else Color(0xFF101827),
+        innerSurface = if (frostedCards) Color(0x1EFFFFFF) else Color(0xFF1F2B42),
+        borderTop = if (frostedCards) Color(0x26FFFFFF) else Color(0xFF283754),
+        borderBottom = if (frostedCards) Color(0x1CFFFFFF) else Color(0xFF202D46),
         primaryText = Color(0xFFF8FAFC),
         secondaryText = Color(0xFFB6C6DF),
         accent = Color(0xFF38BDF8),
@@ -41,12 +41,12 @@ fun liquidGlassPalette(isDark: Boolean): LiquidGlassPalette = if (isDark) {
     )
 } else {
     LiquidGlassPalette(
-        // 白天柔雾磨砂玻璃：清爽通透且对比度舒适
-        glassTop = Color(0xCCFFFFFF),
-        glassBottom = Color(0xB8F1F5F9),
-        innerSurface = Color(0xB8FFFFFF),
-        borderTop = Color(0x1C0F172A),
-        borderBottom = Color(0x140F172A),
+        // 白天：柔雾磨砂玻璃 vs 干净纯白实色卡片
+        glassTop = if (frostedCards) Color(0xCCFFFFFF) else Color(0xFFFFFFFF),
+        glassBottom = if (frostedCards) Color(0xB8F1F5F9) else Color(0xFFF4F7FC),
+        innerSurface = if (frostedCards) Color(0xB8FFFFFF) else Color(0xFFE9EFF7),
+        borderTop = if (frostedCards) Color(0x1C0F172A) else Color(0xFFDBE4F0),
+        borderBottom = if (frostedCards) Color(0x140F172A) else Color(0xFFD2DCEB),
         primaryText = Color(0xFF0F172A),
         secondaryText = Color(0xFF475569),
         accent = Color(0xFF0284C7),

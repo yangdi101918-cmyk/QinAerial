@@ -10,6 +10,8 @@ import android.widget.Toast
 import com.qinplus.qinaerial.guard.HomeGuardState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.Collator
+import java.util.Locale
 
 object AppRepository {
 
@@ -70,7 +72,45 @@ object AppRepository {
         }
     }
 
-    fun launchNavigation(context: Context, shortcut: NavShortcut) {
+    fun filterNavApps(context: Context, apps: List<AppInfo>): List<AppInfo> {
+        val pm = context.packageManager
+        val geoPkgs = runCatching {
+            pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")), PackageManager.MATCH_ALL)
+                .mapNotNull { it.activityInfo?.packageName }
+                .toSet()
+        }.getOrDefault(emptySet())
+        val navKeys = listOf("amap", "autonavi", "baidumap", "tencent.map", "map", "navi", "地图", "导航")
+        val matched = apps.filter { app ->
+            val info = runCatching { pm.getApplicationInfo(app.packageName, 0) }.getOrNull()
+            val byCat = info?.category == ApplicationInfo.CATEGORY_MAPS
+            val hay = (app.packageName + " " + app.displayLabel).lowercase()
+            byCat || app.packageName in geoPkgs || navKeys.any { hay.contains(it) }
+        }
+        val collator = Collator.getInstance(Locale.CHINA)
+        return (if (matched.isNotEmpty()) matched else apps).sortedWith { a, b ->
+            collator.compare(a.displayLabel, b.displayLabel)
+        }
+    }
+
+    fun filterMusicApps(context: Context, apps: List<AppInfo>): List<AppInfo> {
+        val pm = context.packageManager
+        val musicKeys = listOf(
+            "music", "qqmusic", "cloudmusic", "kugou", "kuwo", "ximalaya",
+            "spotify", "radio", "audio", "luna", "音乐", "听书", "电台", "收音机", "喜马拉雅", "汽水", "网易云", "酷狗", "酷我"
+        )
+        val matched = apps.filter { app ->
+            val info = runCatching { pm.getApplicationInfo(app.packageName, 0) }.getOrNull()
+            val byCat = info?.category == ApplicationInfo.CATEGORY_AUDIO
+            val hay = (app.packageName + " " + app.displayLabel).lowercase()
+            byCat || musicKeys.any { hay.contains(it) }
+        }
+        val collator = Collator.getInstance(Locale.CHINA)
+        return (if (matched.isNotEmpty()) matched else apps).sortedWith { a, b ->
+            collator.compare(a.displayLabel, b.displayLabel)
+        }
+    }
+
+    fun launchNavigation(context: Context, shortcut: NavShortcut, preferredPackage: String = "") {
         val amapBroadcast = when (shortcut) {
             NavShortcut.HOME -> Intent("AUTONAVI_STANDARD_BROADCAST_RECV").apply {
                 putExtra("KEY_TYPE", 10040)
@@ -98,6 +138,16 @@ object AppRepository {
                 putExtra("KEYWORDS", "停车场")
                 putExtra("SOURCE_APP", "QinAerial")
             }
+        }
+
+        if (preferredPackage.isNotBlank() &&
+            context.packageManager.getLaunchIntentForPackage(preferredPackage) != null
+        ) {
+            if (preferredPackage == "com.autonavi.amapauto") {
+                runCatching { context.sendBroadcast(amapBroadcast) }
+            }
+            launchApp(context, preferredPackage)
+            return
         }
 
         if (context.packageManager.getLaunchIntentForPackage("com.autonavi.amapauto") != null) {

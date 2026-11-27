@@ -5,7 +5,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyListItems
+import androidx.compose.ui.platform.LocalContext
+import com.qinplus.qinaerial.data.AppRepository
+import java.text.Collator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,7 +125,9 @@ fun HomeScreen(
     onToggleTheme: () -> Unit,
     onToggleAutoHeadlight: (Boolean) -> Unit,
     onPhoneConfigVisibilityChanged: (Boolean) -> Unit,
+    onToggleGlobalMaterial: (Boolean) -> Unit,
     onToggleClearIcons: (Boolean) -> Unit,
+    onToggleFrostedCards: (Boolean) -> Unit,
     onToggleGuard: (Boolean) -> Unit,
     onToggleVehicleStyle: () -> Unit,
     onToggleVehicleModule: (String) -> Unit,
@@ -128,17 +137,25 @@ fun HomeScreen(
     onTogglePinned: (String) -> Unit,
     onUpdateWidgetOrder: (List<String>) -> Unit,
     onUpdateAppOrder: (List<String>) -> Unit,
+    onSelectNavApp: (String) -> Unit,
+    onSelectMusicApp: (String) -> Unit,
     statusHint: String? = null
 ) {
-    val palette = remember(effectiveDark) { liquidGlassPalette(effectiveDark) }
+    val palette = remember(effectiveDark, config.frostedGlassCards) {
+        liquidGlassPalette(effectiveDark, config.frostedGlassCards)
+    }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val pagerScope = rememberCoroutineScope()
     var showPhoneConfig by remember { mutableStateOf(false) }
     var appsManageMode by remember { mutableStateOf(false) }
+    var cardPickerType by remember { mutableStateOf<String?>(null) } // "nav" | "music"
+    var cardPickerShowAll by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
 
     // 审计修复：拦截返回键，绝不会在主页误触返回键退出回原厂桌面
     BackHandler(enabled = true) {
         when {
+            cardPickerType != null -> cardPickerType = null
             showPhoneConfig -> { showPhoneConfig = false; onPhoneConfigVisibilityChanged(false) }
             appsManageMode -> appsManageMode = false
             pagerState.currentPage != 0 -> pagerScope.launch { pagerState.animateScrollToPage(0, animationSpec = spring(dampingRatio = 0.96f, stiffness = 240f)) }
@@ -207,6 +224,7 @@ fun HomeScreen(
                 isDark = effectiveDark,
                 palette = palette,
                 onLaunchApp = onLaunchApp,
+                onOpenStockLauncher = onOpenHomeSettings,
                 onOpenPhoneConfig = { onPhoneConfigVisibilityChanged(true); showPhoneConfig = true },
                 onCyclePage = {
                     pagerScope.launch { pagerState.animateScrollToPage((pagerState.currentPage + 1) % 2, animationSpec = spring(dampingRatio = 0.96f, stiffness = 240f)) }
@@ -252,14 +270,12 @@ fun HomeScreen(
                             isDark = effectiveDark,
                             clearGlassIcons = config.clearGlassIcons,
                             mediaState = mediaState,
-                            pinnedApps = pinnedApps,
+                            activeNavLabel = apps.firstOrNull { it.packageName == config.preferredNavPackage }?.displayLabel ?: "高德车机版",
+                            preferredMusicPackage = config.preferredMusicPackage,
                             onNavAction = onNavAction,
                             onLaunchApp = onLaunchApp,
-                            onOpenHomeSettings = onOpenHomeSettings,
-                            onGoToApps = {
-                                appsManageMode = true
-                                pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = spring(dampingRatio = 0.96f, stiffness = 240f)) }
-                            },
+                            onLongPressNavCard = { cardPickerShowAll = false; cardPickerType = "nav" },
+                            onLongPressMusicCard = { cardPickerShowAll = false; cardPickerType = "music" },
                             onRequestMediaPermission = onRequestMediaPermission,
                             onMediaPrev = onMediaPrev,
                             onMediaPlayPause = onMediaPlayPause,
@@ -328,17 +344,119 @@ fun HomeScreen(
             )
         }
 
+        if (cardPickerType != null) {
+            val isNavPicker = cardPickerType == "nav"
+            val activePkg = if (isNavPicker) config.preferredNavPackage else config.preferredMusicPackage
+            val candidates = remember(apps, cardPickerType, cardPickerShowAll) {
+                if (cardPickerShowAll) {
+                    val col = Collator.getInstance(Locale.CHINA)
+                    apps.sortedWith { a, b -> col.compare(a.displayLabel, b.displayLabel) }
+                } else if (isNavPicker) {
+                    AppRepository.filterNavApps(ctx, apps)
+                } else {
+                    AppRepository.filterMusicApps(ctx, apps)
+                }
+            }
+            val dialogBg = if (effectiveDark) Color(0xEE141E33) else Color(0xF6F8FAFC)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x99000000))
+                    .clickable { cardPickerType = null }
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth(0.46f)
+                        .fillMaxHeight(0.84f)
+                        .clip(SmoothCornerShape(26.dp, 0.6f))
+                        .background(dialogBg)
+                        .clickable(enabled = false) {}
+                        .padding(18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = if (isNavPicker) "选择导航应用" else "选择音乐应用",
+                                color = palette.primaryText,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "已抓取车机同类应用 · 按首字母排列",
+                                color = palette.secondaryText,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(SmoothCornerShape(10.dp, 0.6f))
+                                .background(palette.innerSurface)
+                                .clickable { cardPickerShowAll = !cardPickerShowAll }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (cardPickerShowAll) "仅看同类" else "全部应用",
+                                color = palette.primaryText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        lazyListItems(candidates, key = { it.packageName }) { app ->
+                            val isSelected = app.packageName == activePkg
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(SmoothCornerShape(16.dp, 0.6f))
+                                    .background(if (isSelected) palette.accent.copy(alpha = 0.20f) else palette.innerSurface)
+                                    .clickable {
+                                        if (isNavPicker) onSelectNavApp(app.packageName) else onSelectMusicApp(app.packageName)
+                                        cardPickerType = null
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                AppIconView(app = app, sizeDp = 38, clearGlassStyle = config.clearGlassIcons, isDark = effectiveDark)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(app.displayLabel, color = palette.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(app.packageName, color = palette.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (isSelected) {
+                                    Text("当前", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (showPhoneConfig) {
             PhoneConfigDialog(
                 serverUrl = serverUrl,
                 isDarkMode = effectiveDark,
                 autoHeadlightTheme = config.autoHeadlightTheme,
                 clearGlassIcons = config.clearGlassIcons,
+                frostedGlassCards = config.frostedGlassCards,
                 guardEnabled = config.guardEnabled,
                 palette = palette,
                 onToggleTheme = onToggleTheme,
                 onToggleAutoHeadlight = onToggleAutoHeadlight,
+                onToggleGlobalMaterial = onToggleGlobalMaterial,
                 onToggleClearIcons = onToggleClearIcons,
+                onToggleFrostedCards = onToggleFrostedCards,
                 onToggleGuard = onToggleGuard,
                 onNextBuiltinWallpaper = onNextWallpaper,
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
@@ -349,17 +467,19 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DashboardContent(
     palette: LiquidGlassPalette,
     isDark: Boolean,
     clearGlassIcons: Boolean,
     mediaState: MediaState,
-    pinnedApps: List<AppInfo>,
+    activeNavLabel: String,
+    preferredMusicPackage: String,
     onNavAction: (NavShortcut) -> Unit,
     onLaunchApp: (String) -> Unit,
-    onOpenHomeSettings: () -> Unit,
-    onGoToApps: () -> Unit,
+    onLongPressNavCard: () -> Unit,
+    onLongPressMusicCard: () -> Unit,
     onRequestMediaPermission: () -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
@@ -394,17 +514,20 @@ private fun DashboardContent(
                     Column(
                         modifier = Modifier
                             .liquidGlassCard(palette = palette, cornerRadius = 16.dp)
-                            .clickable { onNavAction(NavShortcut.SEARCH) }
+                            .combinedClickable(
+                                onClick = { onNavAction(NavShortcut.SEARCH) },
+                                onLongClick = onLongPressNavCard
+                            )
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "快捷导航 · 高德车机版",
+                            text = "快捷导航 · $activeNavLabel",
                             color = palette.primaryText,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "点击一键拉起导航路线",
+                            text = "点击导航 · 长按切换地图应用",
                             color = palette.secondaryText,
                             fontSize = 11.sp
                         )
@@ -484,9 +607,13 @@ private fun DashboardContent(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = mediaState.sourcePackage.isNotEmpty()) {
-                            onLaunchApp(mediaState.sourcePackage)
-                        }
+                        .combinedClickable(
+                            onClick = {
+                                val targetPkg = preferredMusicPackage.ifBlank { mediaState.sourcePackage }
+                                if (targetPkg.isNotEmpty()) onLaunchApp(targetPkg)
+                            },
+                            onLongClick = onLongPressMusicCard
+                        )
                 ) {
                     Box(
                         modifier = Modifier
@@ -613,97 +740,6 @@ private fun DashboardContent(
                 }
             }
 
-            // 右下角 3 置顶应用 + 常驻「原厂桌面」安全逃生入口
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val top3 = pinnedApps.take(3)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (i in 0..1) {
-                        QuickSlotTile(
-                            app = top3.getOrNull(i),
-                            clearGlassIcons = clearGlassIcons,
-                            isDark = isDark,
-                            palette = palette,
-                            onLaunchApp = onLaunchApp,
-                            onAddClick = onGoToApps,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    QuickSlotTile(
-                        app = top3.getOrNull(2),
-                        clearGlassIcons = clearGlassIcons,
-                        isDark = isDark,
-                        palette = palette,
-                        onLaunchApp = onLaunchApp,
-                        onAddClick = onGoToApps,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .clip(SmoothCornerShape(18.dp, 0.6f))
-                            .background(palette.innerSurface)
-                            .clickable(onClick = onOpenHomeSettings)
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(AppIcons.Car, "原厂桌面", tint = palette.accent, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("原厂桌面", color = palette.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickSlotTile(
-    app: AppInfo?,
-    clearGlassIcons: Boolean,
-    isDark: Boolean,
-    palette: LiquidGlassPalette,
-    onLaunchApp: (String) -> Unit,
-    onAddClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .height(50.dp)
-            .clip(SmoothCornerShape(18.dp, 0.6f))
-            .background(palette.innerSurface)
-            .clickable { if (app != null) onLaunchApp(app.packageName) else onAddClick() }
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (app != null) {
-            AppIconView(app = app, sizeDp = 30, clearGlassStyle = clearGlassIcons, isDark = isDark)
-            Text(
-                text = app.displayLabel,
-                color = palette.primaryText,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        } else {
-            Text("+ 添加应用", color = palette.secondaryText, fontSize = 13.sp)
         }
     }
 }
@@ -731,8 +767,10 @@ private fun AppsGridContent(
     val haptic = LocalHapticFeedback.current
     var localApps by remember(apps) { mutableStateOf(apps) }
     var draggingPkg by remember { mutableStateOf<String?>(null) }
-    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var pointerPos by remember { mutableStateOf(Offset.Zero) }
+    var grabOffsetInItem by remember { mutableStateOf(Offset.Zero) }
     var dragTiltDeg by remember { mutableStateOf(0f) }
+    var lastSwapMs by remember { mutableStateOf(0L) }
 
     // 统一整块磨砂玻璃容器覆盖全部应用（外框 28dp - 内边距 14dp = 磁贴圆角 14dp 严格同心）
     Column(
@@ -801,9 +839,15 @@ private fun AppsGridContent(
                                     startOffset.y <= item.offset.y + item.size.height
                             }
                             val key = hit?.key as? String
-                            if (key != null) {
+                            if (key != null && hit != null) {
                                 draggingPkg = key
-                                dragDelta = Offset.Zero
+                                pointerPos = startOffset
+                                grabOffsetInItem = Offset(
+                                    x = startOffset.x - hit.offset.x,
+                                    y = startOffset.y - hit.offset.y
+                                )
+                                dragTiltDeg = 0f
+                                lastSwapMs = 0L
                                 onDraggingChanged(true)
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
@@ -811,29 +855,30 @@ private fun AppsGridContent(
                         onDrag = { change, dragAmount ->
                             val activeKey = draggingPkg ?: return@detectDragGesturesAfterLongPress
                             change.consume()
-                            dragDelta += dragAmount
+                            // 直接锚定实时绝对指针坐标，杜绝重排/跨帧导致的图标与鼠标错位漂移
+                            pointerPos = change.position
                             dragTiltDeg = (dragTiltDeg * 0.72f + (dragAmount.x * 0.14f).coerceIn(-2.4f, 2.4f) * 0.28f)
-
-                            val itemsInfo = gridState.layoutInfo.visibleItemsInfo
-                            val curItem = itemsInfo.firstOrNull { it.key == activeKey }
-                                ?: return@detectDragGesturesAfterLongPress
-                            val centerX = curItem.offset.x + curItem.size.width / 2f + dragDelta.x
-                            val centerY = curItem.offset.y + curItem.size.height / 2f + dragDelta.y
 
                             val vpStart = gridState.layoutInfo.viewportStartOffset
                             val vpEnd = gridState.layoutInfo.viewportEndOffset
-                            if (centerY < vpStart + 56f) {
+                            if (pointerPos.y < vpStart + 56f) {
                                 scope.launch { gridState.animateScrollBy(-48f) }
-                            } else if (centerY > vpEnd - 56f) {
+                            } else if (pointerPos.y > vpEnd - 56f) {
                                 scope.launch { gridState.animateScrollBy(48f) }
                             }
 
+                            val nowMs = System.currentTimeMillis()
+                            if (nowMs - lastSwapMs < 120L) return@detectDragGesturesAfterLongPress
+
+                            val itemsInfo = gridState.layoutInfo.visibleItemsInfo
                             val target = itemsInfo.firstOrNull { item ->
-                                item.key != activeKey &&
-                                    centerX >= item.offset.x &&
-                                    centerX <= item.offset.x + item.size.width &&
-                                    centerY >= item.offset.y &&
-                                    centerY <= item.offset.y + item.size.height
+                                if (item.key == activeKey) return@firstOrNull false
+                                val padX = item.size.width * 0.12f
+                                val padY = item.size.height * 0.12f
+                                pointerPos.x >= item.offset.x + padX &&
+                                    pointerPos.x <= item.offset.x + item.size.width - padX &&
+                                    pointerPos.y >= item.offset.y + padY &&
+                                    pointerPos.y <= item.offset.y + item.size.height - padY
                             }
                             if (target != null) {
                                 val fromIdx = localApps.indexOfFirst { it.packageName == activeKey }
@@ -843,10 +888,7 @@ private fun AppsGridContent(
                                     val moved = mutable.removeAt(fromIdx)
                                     mutable.add(toIdx, moved)
                                     localApps = mutable
-                                    dragDelta = Offset(
-                                        x = dragDelta.x + (curItem.offset.x - target.offset.x),
-                                        y = dragDelta.y + (curItem.offset.y - target.offset.y)
-                                    )
+                                    lastSwapMs = nowMs
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 }
                             }
@@ -854,7 +896,6 @@ private fun AppsGridContent(
                         onDragEnd = {
                             if (draggingPkg != null) {
                                 draggingPkg = null
-                                dragDelta = Offset.Zero
                                 dragTiltDeg = 0f
                                 onDraggingChanged(false)
                                 onUpdateAppOrder(localApps.map { it.packageName })
@@ -863,7 +904,6 @@ private fun AppsGridContent(
                         onDragCancel = {
                             if (draggingPkg != null) {
                                 draggingPkg = null
-                                dragDelta = Offset.Zero
                                 dragTiltDeg = 0f
                                 onDraggingChanged(false)
                                 onUpdateAppOrder(localApps.map { it.packageName })
@@ -891,12 +931,17 @@ private fun AppsGridContent(
                     animationSpec = tween(durationMillis = 180, easing = uxStandardEasing),
                     label = "app_drag_tilt"
                 )
+                val draggedItemInfo = if (isDragging) {
+                    gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == app.packageName }
+                } else null
                 val tileModifier = if (isDragging) {
                     Modifier
                         .zIndex(10f)
                         .graphicsLayer {
-                            translationX = dragDelta.x
-                            translationY = dragDelta.y
+                            val baseX = draggedItemInfo?.offset?.x?.toFloat() ?: 0f
+                            val baseY = draggedItemInfo?.offset?.y?.toFloat() ?: 0f
+                            translationX = (pointerPos.x - grabOffsetInItem.x) - baseX
+                            translationY = (pointerPos.y - grabOffsetInItem.y) - baseY
                             scaleX = dragScale
                             scaleY = dragScale
                             rotationZ = smoothTilt

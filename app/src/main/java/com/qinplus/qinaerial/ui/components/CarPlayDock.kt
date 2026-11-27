@@ -37,6 +37,7 @@ fun CarPlayDock(
     isDark: Boolean,
     palette: LiquidGlassPalette,
     onLaunchApp: (String) -> Unit,
+    onOpenStockLauncher: () -> Unit,
     onOpenPhoneConfig: () -> Unit,
     onCyclePage: () -> Unit
 ) {
@@ -57,18 +58,18 @@ fun CarPlayDock(
             fontWeight = FontWeight.Bold
         )
 
-        // 中部 3 个高频快捷 App 图标
+        // 中部快捷应用区：最多 4 个自定义置顶应用
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            recentApps.take(3).forEach { app ->
+            recentApps.take(4).forEach { app ->
                 Box(
                     modifier = Modifier.clickable { onLaunchApp(app.packageName) }
                 ) {
                     AppIconView(
                         app = app,
-                        sizeDp = 46,
+                        sizeDp = 42,
                         clearGlassStyle = clearGlassIcons,
                         isDark = isDark
                     )
@@ -76,15 +77,30 @@ fun CarPlayDock(
             }
         }
 
-        // 底部：手机扫码配置按钮 + 三页切换按钮
+        // 底部固定工具区：回到原车桌面（固定不可移除）+ 基础设置 + 双页切换
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(SmoothCornerShape(18.dp, 0.6f))
+                    .size(40.dp)
+                    .clip(SmoothCornerShape(14.dp, 0.6f))
+                    .background(palette.innerSurface)
+                    .clickable(onClick = onOpenStockLauncher),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = AppIcons.Car,
+                    contentDescription = "回到原车桌面",
+                    tint = palette.accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(SmoothCornerShape(14.dp, 0.6f))
                     .background(palette.innerSurface)
                     .clickable(onClick = onOpenPhoneConfig),
                 contentAlignment = Alignment.Center
@@ -93,13 +109,13 @@ fun CarPlayDock(
                     imageVector = Icons.Filled.Settings,
                     contentDescription = "基础设置",
                     tint = palette.primaryText,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(SmoothCornerShape(18.dp, 0.6f))
+                    .size(40.dp)
+                    .clip(SmoothCornerShape(14.dp, 0.6f))
                     .background(palette.innerSurface)
                     .clickable(onClick = onCyclePage),
                 contentAlignment = Alignment.Center
@@ -108,7 +124,7 @@ fun CarPlayDock(
                     imageVector = AppIcons.Apps,
                     contentDescription = "切换页面",
                     tint = palette.primaryText,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }

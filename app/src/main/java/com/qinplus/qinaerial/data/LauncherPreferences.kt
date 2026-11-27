@@ -18,6 +18,7 @@ data class LauncherConfig(
     val isDarkMode: Boolean = true,
     val autoHeadlightTheme: Boolean = false,
     val clearGlassIcons: Boolean = true,
+    val frostedGlassCards: Boolean = true,
     val wallpaperIndex: Int = 0,
     val guardEnabled: Boolean = false,
     val vehicleCardCarStyle: Boolean = true,
@@ -26,7 +27,9 @@ data class LauncherConfig(
     val pinnedPackages: List<String> = DEFAULT_PINNED_PACKAGES,
     val customLabels: Map<String, String> = emptyMap(),
     val widgetOrder: List<String> = DEFAULT_WIDGET_ORDER,
-    val appOrder: List<String> = emptyList()
+    val appOrder: List<String> = emptyList(),
+    val preferredNavPackage: String = "",
+    val preferredMusicPackage: String = ""
 )
 
 val DEFAULT_WIDGET_ORDER = listOf("clock", "vehicle", "quick")
@@ -48,6 +51,7 @@ class LauncherPreferences(private val context: Context) {
         val IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
         val AUTO_HEADLIGHT_THEME = booleanPreferencesKey("auto_headlight_theme")
         val CLEAR_GLASS_ICONS = booleanPreferencesKey("clear_glass_icons")
+        val FROSTED_GLASS_CARDS = booleanPreferencesKey("frosted_glass_cards")
         val WALLPAPER_INDEX = intPreferencesKey("wallpaper_index")
         val GUARD_ENABLED = booleanPreferencesKey("guard_enabled")
         val VEHICLE_CARD_CAR_STYLE = booleanPreferencesKey("vehicle_card_car_style")
@@ -57,6 +61,8 @@ class LauncherPreferences(private val context: Context) {
         val CUSTOM_LABELS_JSON = stringPreferencesKey("custom_labels_json")
         val WIDGET_ORDER = stringPreferencesKey("widget_order")
         val APP_ORDER = stringPreferencesKey("app_order")
+        val PREFERRED_NAV_PACKAGE = stringPreferencesKey("preferred_nav_package")
+        val PREFERRED_MUSIC_PACKAGE = stringPreferencesKey("preferred_music_package")
     }
 
     val configFlow: Flow<LauncherConfig> = context.dataStore.data.map { prefs ->
@@ -84,6 +90,7 @@ class LauncherPreferences(private val context: Context) {
             isDarkMode = prefs[Keys.IS_DARK_MODE] ?: true,
             autoHeadlightTheme = prefs[Keys.AUTO_HEADLIGHT_THEME] ?: false,
             clearGlassIcons = prefs[Keys.CLEAR_GLASS_ICONS] ?: true,
+            frostedGlassCards = prefs[Keys.FROSTED_GLASS_CARDS] ?: true,
             wallpaperIndex = prefs[Keys.WALLPAPER_INDEX] ?: 0,
             guardEnabled = prefs[Keys.GUARD_ENABLED] ?: false,
             vehicleCardCarStyle = prefs[Keys.VEHICLE_CARD_CAR_STYLE] ?: true,
@@ -92,7 +99,9 @@ class LauncherPreferences(private val context: Context) {
             pinnedPackages = pinned,
             customLabels = parseLabelsJson(prefs[Keys.CUSTOM_LABELS_JSON]),
             widgetOrder = widgetOrder,
-            appOrder = appOrder
+            appOrder = appOrder,
+            preferredNavPackage = prefs[Keys.PREFERRED_NAV_PACKAGE] ?: "",
+            preferredMusicPackage = prefs[Keys.PREFERRED_MUSIC_PACKAGE] ?: ""
         )
     }
 
@@ -108,6 +117,17 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun setClearGlassIcons(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CLEAR_GLASS_ICONS] = enabled }
+    }
+
+    suspend fun setFrostedGlassCards(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FROSTED_GLASS_CARDS] = enabled }
+    }
+
+    suspend fun setGlobalGlassMaterial(enabled: Boolean) {
+        context.dataStore.edit {
+            it[Keys.CLEAR_GLASS_ICONS] = enabled
+            it[Keys.FROSTED_GLASS_CARDS] = enabled
+        }
     }
 
     suspend fun setGuardEnabled(enabled: Boolean) {
@@ -141,6 +161,14 @@ class LauncherPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.APP_ORDER] = clean.joinToString(",") }
     }
 
+    suspend fun savePreferredNavPackage(pkg: String) {
+        context.dataStore.edit { it[Keys.PREFERRED_NAV_PACKAGE] = pkg.trim() }
+    }
+
+    suspend fun savePreferredMusicPackage(pkg: String) {
+        context.dataStore.edit { it[Keys.PREFERRED_MUSIC_PACKAGE] = pkg.trim() }
+    }
+
     suspend fun toggleHiddenPackage(packageName: String) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.HIDDEN_PACKAGES] ?: emptySet()
@@ -160,7 +188,7 @@ class LauncherPreferences(private val context: Context) {
             val updated = if (packageName in currentPinned) {
                 currentPinned.filterNot { it == packageName }
             } else {
-                (currentPinned + packageName).takeLast(6)
+                (currentPinned + packageName).takeLast(4)
             }
             prefs[Keys.PINNED_PACKAGES] = updated.joinToString(",")
         }
@@ -172,7 +200,7 @@ class LauncherPreferences(private val context: Context) {
             val current = if (raw.isNullOrBlank()) DEFAULT_PINNED_PACKAGES
             else raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
             val updated = if (pinned) {
-                if (packageName in current) current else (current + packageName).takeLast(6)
+                if (packageName in current) current else (current + packageName).takeLast(4)
             } else {
                 current.filterNot { it == packageName }
             }

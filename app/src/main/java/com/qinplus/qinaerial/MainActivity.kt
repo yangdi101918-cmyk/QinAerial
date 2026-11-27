@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
                 mediaState = mediaState,
                 vehicleState = vehicleState,
                 serverUrl = serverUrl,
-                onNavAction = { AppRepository.launchNavigation(this@MainActivity, it) },
+                onNavAction = { AppRepository.launchNavigation(this@MainActivity, it, config.preferredNavPackage) },
                 onLaunchApp = { AppRepository.launchApp(this@MainActivity, it) },
                 onOpenHomeSettings = { AppRepository.openHomeSettings(this@MainActivity) },
                 onOpenAccessibilitySettings = { AppRepository.openAccessibilitySettings(this@MainActivity) },
@@ -162,7 +162,9 @@ class MainActivity : ComponentActivity() {
                         configServer = null
                     }
                 },
+                onToggleGlobalMaterial = { scope.launch { preferences.setGlobalGlassMaterial(it) } },
                 onToggleClearIcons = { scope.launch { preferences.setClearGlassIcons(it) } },
+                onToggleFrostedCards = { scope.launch { preferences.setFrostedGlassCards(it) } },
                 onToggleGuard = { scope.launch { preferences.setGuardEnabled(it) } },
                 onToggleVehicleStyle = { scope.launch { preferences.toggleVehicleCardStyle(config.vehicleCardCarStyle) } },
                 onToggleVehicleModule = { scope.launch { preferences.toggleVehicleModule(it) } },
@@ -189,6 +191,8 @@ class MainActivity : ComponentActivity() {
                 onTogglePinned = { scope.launch { preferences.togglePinnedPackage(it, config.pinnedPackages) } },
                 onUpdateWidgetOrder = { scope.launch { preferences.saveWidgetOrder(it) } },
                 onUpdateAppOrder = { scope.launch { preferences.saveAppOrder(it) } },
+                onSelectNavApp = { scope.launch { preferences.savePreferredNavPackage(it) } },
+                onSelectMusicApp = { scope.launch { preferences.savePreferredMusicPackage(it) } },
                 statusHint = statusHint
             )
         }

@@ -40,11 +40,14 @@ fun PhoneConfigDialog(
     isDarkMode: Boolean,
     autoHeadlightTheme: Boolean,
     clearGlassIcons: Boolean,
+    frostedGlassCards: Boolean,
     guardEnabled: Boolean,
     palette: LiquidGlassPalette,
     onToggleTheme: () -> Unit,
     onToggleAutoHeadlight: (Boolean) -> Unit,
+    onToggleGlobalMaterial: (Boolean) -> Unit,
     onToggleClearIcons: (Boolean) -> Unit,
+    onToggleFrostedCards: (Boolean) -> Unit,
     onToggleGuard: (Boolean) -> Unit,
     onNextBuiltinWallpaper: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
@@ -63,12 +66,14 @@ fun PhoneConfigDialog(
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
+        val dialogBg = if (isDarkMode) Color(0xEE141E33) else Color(0xF6F8FAFC)
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
+                .fillMaxWidth(0.86f)
+                .clip(SmoothCornerShape(28.dp, 0.6f))
+                .background(dialogBg)
                 .clickable(enabled = false) {}
-                .padding(22.dp)
+                .padding(horizontal = 22.dp, vertical = 18.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -130,12 +135,12 @@ fun PhoneConfigDialog(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
                         text = "访问地址：$serverUrl",
                         color = palette.accent,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
 
@@ -144,7 +149,7 @@ fun PhoneConfigDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("深色夜间模式（关闭为浅色白天）", color = palette.primaryText, fontSize = 14.sp)
+                        Text("深色夜间模式（关闭为浅色白天）", color = palette.primaryText, fontSize = 13.sp)
                         Switch(checked = isDarkMode, onCheckedChange = { onToggleTheme() })
                     }
 
@@ -153,8 +158,38 @@ fun PhoneConfigDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Liquid Glass 通透图标材质", color = palette.primaryText, fontSize = 14.sp)
-                        Switch(checked = clearGlassIcons, onCheckedChange = onToggleClearIcons)
+                        Text("全局玻璃材质（图标 + 卡片）", color = palette.primaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = clearGlassIcons && frostedGlassCards,
+                            onCheckedChange = onToggleGlobalMaterial
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(SmoothCornerShape(14.dp, 0.6f))
+                            .background(palette.innerSurface)
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("图标材质", color = palette.secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Switch(checked = clearGlassIcons, onCheckedChange = onToggleClearIcons)
+                        }
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("卡片材质", color = palette.secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Switch(checked = frostedGlassCards, onCheckedChange = onToggleFrostedCards)
+                        }
                     }
 
                     Row(
