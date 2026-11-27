@@ -3,10 +3,14 @@ package com.qinplus.qinaerial
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.ComponentName
 import android.content.IntentFilter
+import android.service.notification.NotificationListenerService
 import android.os.Bundle
 import android.widget.Toast
+import android.Manifest
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,6 +30,9 @@ import com.qinplus.qinaerial.data.CustomAssetStore
 import com.qinplus.qinaerial.data.LauncherConfig
 import com.qinplus.qinaerial.data.LauncherPreferences
 import com.qinplus.qinaerial.guard.HomeGuardState
+import com.qinplus.qinaerial.map.AmapGuidanceBridge
+import com.qinplus.qinaerial.map.LiveGpsTracker
+import com.qinplus.qinaerial.media.MediaBridgeService
 import com.qinplus.qinaerial.media.MediaStateHolder
 import com.qinplus.qinaerial.server.PhoneConfigServer
 import com.qinplus.qinaerial.server.QrCodeUtil
@@ -50,6 +57,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val locationPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        LiveGpsTracker.start(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -62,6 +75,10 @@ class MainActivity : ComponentActivity() {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(this, packageReceiver, pkgFilter, ContextCompat.RECEIVER_EXPORTED)
+        AmapGuidanceBridge.register(this)
+        if (LiveGpsTracker.hasPermission(this)) {
+            LiveGpsTracker.start(this)
+        }
 
         // 骁龙625省内存优化：PhoneConfigServer 按需启停，平时零后台监听线程
 
@@ -69,6 +86,8 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val config by preferences.configFlow.collectAsStateWithLifecycle(initialValue = LauncherConfig())
             val mediaState by MediaStateHolder.state.collectAsStateWithLifecycle()
+            val liveMapState by LiveGpsTracker.state.collectAsStateWithLifecycle()
+            val navGuidance by AmapGuidanceBridge.state.collectAsStateWithLifecycle()
             val assetRevision by CustomAssetStore.revision.collectAsStateWithLifecycle()
             val pkgTick = packageRefreshTrigger.longValue
 
@@ -112,14 +131,18 @@ class MainActivity : ComponentActivity() {
                 MediaStateHolder.updatePermission(
                     MediaStateHolder.isNotificationListenerEnabled(this@MainActivity)
                 )
+                var tick = 0
                 while (true) {
                     if (isForeground) {
-                        vehicleState = withContext(Dispatchers.IO) {
-                            BydVehicleBridge.readState(this@MainActivity)
-                        }
                         MediaStateHolder.refreshPosition()
+                        if (tick % 5 == 0) {
+                            vehicleState = withContext(Dispatchers.IO) {
+                                BydVehicleBridge.readState(this@MainActivity)
+                            }
+                        }
+                        tick++
                     }
-                    delay(5000L)
+                    delay(1000L)
                 }
             }
 
@@ -129,16 +152,33 @@ class MainActivity : ComponentActivity() {
                 customWallpaper = customWallpaper,
                 apps = apps,
                 mediaState = mediaState,
+                liveMapState = liveMapState,
+                navGuidance = navGuidance,
                 vehicleState = vehicleState,
                 serverUrl = serverUrl,
                 onNavAction = { AppRepository.launchNavigation(this@MainActivity, it, config.preferredNavPackage) },
+                onLaunchPreferredNav = { AppRepository.launchPreferredNavApp(this@MainActivity, config.preferredNavPackage) },
                 onLaunchApp = { AppRepository.launchApp(this@MainActivity, it) },
+                onLaunchStockLauncher = { AppRepository.launchStockLauncher(this@MainActivity) },
                 onOpenHomeSettings = { AppRepository.openHomeSettings(this@MainActivity) },
                 onOpenAccessibilitySettings = { AppRepository.openAccessibilitySettings(this@MainActivity) },
-                onRequestMediaPermission = { MediaStateHolder.openNotificationListenerSettings(this@MainActivity) },
-                onMediaPrev = { MediaStateHolder.skipPrevious() },
-                onMediaPlayPause = { MediaStateHolder.togglePlayPause() },
-                onMediaNext = { MediaStateHolder.skipNext() },
+                onRequestMediaPermission = {
+                    val ok = MediaStateHolder.openNotificationListenerSettings(this@MainActivity)
+                    if (!ok) {
+                        statusHint = "车机不支持直接打开通知设置，请使用甲壳虫 ADB 执行指引命令"
+                    }
+                },
+                onRequestLocationPermission = {
+                    locationPermLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                },
+                onMediaPrev = { MediaStateHolder.skipPrevious(this@MainActivity) },
+                onMediaPlayPause = { MediaStateHolder.togglePlayPause(this@MainActivity) },
+                onMediaNext = { MediaStateHolder.skipNext(this@MainActivity) },
                 onMediaSeek = { MediaStateHolder.seekTo(it) },
                 onRefreshVehicle = {
                     scope.launch {
@@ -184,7 +224,9 @@ class MainActivity : ComponentActivity() {
                 },
                 onNextWallpaper = {
                     scope.launch {
-                        preferences.nextWallpaper(config.wallpaperIndex, CELOSIA_WALLPAPERS.size)
+                        if (!CustomAssetStore.cycleWallpaper(this@MainActivity)) {
+                            preferences.nextWallpaper(config.wallpaperIndex, CELOSIA_WALLPAPERS.size)
+                        }
                     }
                 },
                 onToggleHidden = { scope.launch { preferences.toggleHiddenPackage(it) } },
@@ -201,7 +243,18 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isForeground = true
-        MediaStateHolder.updatePermission(MediaStateHolder.isNotificationListenerEnabled(this))
+        val granted = MediaStateHolder.isNotificationListenerEnabled(this)
+        MediaStateHolder.updatePermission(granted)
+        if (granted && !MediaStateHolder.state.value.hasActiveSession) {
+            runCatching {
+                NotificationListenerService.requestRebind(
+                    ComponentName(this, MediaBridgeService::class.java)
+                )
+            }
+        }
+        if (LiveGpsTracker.hasPermission(this)) {
+            LiveGpsTracker.start(this)
+        }
     }
 
     override fun onPause() {
@@ -210,6 +263,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        LiveGpsTracker.stop()
+        AmapGuidanceBridge.unregister(this)
         runCatching { unregisterReceiver(packageReceiver) }
         runCatching { configServer?.stop() }
         super.onDestroy()

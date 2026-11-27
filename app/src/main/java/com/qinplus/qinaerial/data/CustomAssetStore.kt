@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 针对骁龙 625 + 3GB 运存 + 1280x720 屏幕专项优化的本地素材存储：
@@ -31,8 +32,48 @@ object CustomAssetStore {
     fun iconFile(context: Context, packageName: String): File =
         File(iconsDir(context), safeFileName(packageName))
 
+    const val MAX_CUSTOM_WALLPAPERS = 9
+    private val wpSeq = AtomicInteger(0)
+
     fun wallpaperFile(context: Context): File =
         File(wallpapersDir(context), "wallpaper.jpg")
+
+    private fun activeWallpaperMetaFile(context: Context): File =
+        File(wallpapersDir(context), "active_wallpaper.txt")
+
+    fun listWallpapers(context: Context): List<File> {
+        val dir = wallpapersDir(context)
+        return (dir.listFiles() ?: emptyArray())
+            .filter { it.isFile && (it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true)) }
+            .sortedByDescending { it.lastModified() }
+            .take(MAX_CUSTOM_WALLPAPERS)
+    }
+
+    fun getActiveWallpaperName(context: Context): String? {
+        val list = listWallpapers(context)
+        if (list.isEmpty()) return null
+        val saved = runCatching { activeWallpaperMetaFile(context).readText().trim() }.getOrNull()
+        return if (!saved.isNullOrBlank() && list.any { it.name == saved }) saved else list.first().name
+    }
+
+    fun setActiveWallpaperName(context: Context, name: String): Boolean {
+        val target = File(wallpapersDir(context), name)
+        if (!target.exists() || !target.isFile) return false
+        runCatching { activeWallpaperMetaFile(context).writeText(name) }
+        notifyChanged()
+        return true
+    }
+
+    fun cycleWallpaper(context: Context): Boolean {
+        val list = listWallpapers(context)
+        if (list.size <= 1) return false
+        val cur = getActiveWallpaperName(context)
+        val idx = list.indexOfFirst { it.name == cur }.coerceAtLeast(0)
+        val next = list[(idx + 1) % list.size]
+        runCatching { activeWallpaperMetaFile(context).writeText(next.name) }
+        notifyChanged()
+        return true
+    }
 
     fun saveCustomIcon(context: Context, packageName: String, rawBytes: ByteArray): Boolean {
         val decoded = decodeSampledBitmap(rawBytes, 320) ?: return false
@@ -60,25 +101,66 @@ object CustomAssetStore {
     fun saveWallpaper(context: Context, rawBytes: ByteArray): Boolean {
         val decoded = decodeSampledBitmap(rawBytes, 1280) ?: return false
         val scaled = scaleBitmapIfNeeded(decoded, 1280)
-        FileOutputStream(wallpaperFile(context)).use { out ->
+        val dir = wallpapersDir(context)
+        val existing = (dir.listFiles() ?: emptyArray())
+            .filter { it.isFile && (it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true)) }
+            .sortedBy { it.lastModified() }
+        if (existing.size >= MAX_CUSTOM_WALLPAPERS) {
+            existing.take(existing.size - MAX_CUSTOM_WALLPAPERS + 1).forEach { it.delete() }
+        }
+        val fileName = "wp_${System.currentTimeMillis()}_${wpSeq.incrementAndGet()}.jpg"
+        val outFile = File(dir, fileName)
+        FileOutputStream(outFile).use { out ->
             scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
         }
         if (scaled !== decoded) decoded.recycle()
         scaled.recycle()
+        runCatching { activeWallpaperMetaFile(context).writeText(fileName) }
         notifyChanged()
         return true
     }
 
-    fun deleteWallpaper(context: Context) {
-        wallpaperFile(context).takeIf { it.exists() }?.delete()
+    fun deleteWallpaper(context: Context, name: String? = null) {
+        if (name.isNullOrBlank()) {
+            listWallpapers(context).forEach { it.delete() }
+            wallpaperFile(context).takeIf { it.exists() }?.delete()
+            activeWallpaperMetaFile(context).takeIf { it.exists() }?.delete()
+        } else {
+            val safe = File(name).name
+            File(wallpapersDir(context), safe).takeIf { it.exists() }?.delete()
+            val remain = listWallpapers(context)
+            if (remain.isEmpty()) {
+                activeWallpaperMetaFile(context).takeIf { it.exists() }?.delete()
+            } else if (getActiveWallpaperName(context) == null) {
+                runCatching { activeWallpaperMetaFile(context).writeText(remain.first().name) }
+            }
+        }
         notifyChanged()
     }
 
+    fun wallpaperFileByName(context: Context, name: String): File {
+        val safe = File(name).name
+        return File(wallpapersDir(context), safe)
+    }
+
     fun loadWallpaper(context: Context): Bitmap? {
-        val f = wallpaperFile(context)
+        val activeName = getActiveWallpaperName(context) ?: return null
+        return loadWallpaperByName(context, activeName, 1280)
+    }
+
+    fun loadWallpaperByName(context: Context, name: String, maxEdge: Int = 640): Bitmap? {
+        val f = wallpaperFileByName(context, name)
         if (!f.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while ((bounds.outWidth / sample) > maxEdge * 2 || (bounds.outHeight / sample) > maxEdge * 2) {
+            sample *= 2
+        }
         val opts = BitmapFactory.Options().apply {
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         return runCatching { BitmapFactory.decodeFile(f.absolutePath, opts) }.getOrNull()
     }

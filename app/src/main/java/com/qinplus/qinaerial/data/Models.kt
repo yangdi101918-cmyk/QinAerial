@@ -20,11 +20,14 @@ data class MediaState(
     val hasActiveSession: Boolean = false,
     val title: String = "暂无播放媒体",
     val artist: String = "打开音乐应用或连接蓝牙音频",
+    val album: String = "",
     val sourcePackage: String = "",
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val albumArt: Bitmap? = null
+    val albumArt: Bitmap? = null,
+    val lyricsLine: String = "",
+    val lyricsHistory: List<String> = emptyList()
 )
 
 data class BydVehicleState(
@@ -49,6 +52,26 @@ enum class CarPlayPage {
     DASHBOARD,
     APPS
 }
+
+data class LiveMapState(
+    val hasLocationPermission: Boolean = false,
+    val hasFix: Boolean = false,
+    val latWgs84: Double = 0.0,
+    val lonWgs84: Double = 0.0,
+    val speedKmh: Int = 0,
+    val bearingDeg: Float = 0f
+)
+
+data class NavGuidanceState(
+    val isNavigating: Boolean = false,
+    val turnArrow: String = "↑",
+    val turnActionText: String = "",
+    val nextRoadName: String = "",
+    val currentRoadName: String = "",
+    val segRemainMeters: Int = 0,
+    val routeRemainMeters: Int = 0,
+    val routeRemainSeconds: Int = 0
+)
 
 enum class NavShortcut {
     HOME,

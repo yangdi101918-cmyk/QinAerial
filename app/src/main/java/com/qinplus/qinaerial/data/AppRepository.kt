@@ -1,5 +1,6 @@
 package com.qinplus.qinaerial.data
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -19,7 +20,8 @@ object AppRepository {
         "com.autonavi.amapauto",
         "com.autonavi.minimap",
         "com.baidu.BaiduMap.auto",
-        "com.baidu.BaiduMap"
+        "com.baidu.BaiduMap",
+        "com.tencent.map"
     )
 
     suspend fun loadInstalledApps(
@@ -72,6 +74,23 @@ object AppRepository {
         }
     }
 
+    fun resolveNavPackage(context: Context, preferredPackage: String = ""): String? {
+        val pm = context.packageManager
+        if (preferredPackage.isNotBlank() && pm.getLaunchIntentForPackage(preferredPackage) != null) {
+            return preferredPackage
+        }
+        return KNOWN_NAV_PACKAGES.firstOrNull { pm.getLaunchIntentForPackage(it) != null }
+    }
+
+    fun launchPreferredNavApp(context: Context, preferredPackage: String = "") {
+        val target = resolveNavPackage(context, preferredPackage)
+        if (target != null) {
+            launchApp(context, target)
+        } else {
+            Toast.makeText(context, "未检测到已安装的导航应用（推荐高德地图/高德车机版）", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun filterNavApps(context: Context, apps: List<AppInfo>): List<AppInfo> {
         val pm = context.packageManager
         val geoPkgs = runCatching {
@@ -110,18 +129,37 @@ object AppRepository {
         }
     }
 
+    private fun tryStartUri(context: Context, uriString: String, pkg: String? = null): Boolean {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (!pkg.isNullOrBlank()) setPackage(pkg)
+        }
+        return runCatching {
+            if (intent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(intent)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+    }
+
     fun launchNavigation(context: Context, shortcut: NavShortcut, preferredPackage: String = "") {
+        val targetPkg = resolveNavPackage(context, preferredPackage)
+
+        // 1. 高德车机版广播（IS_START_NAVI=1：直接开始导航回家/公司）
         val amapBroadcast = when (shortcut) {
             NavShortcut.HOME -> Intent("AUTONAVI_STANDARD_BROADCAST_RECV").apply {
                 putExtra("KEY_TYPE", 10040)
                 putExtra("DEST", 0)
-                putExtra("IS_START_NAVI", 0)
+                putExtra("IS_START_NAVI", 1)
                 putExtra("SOURCE_APP", "QinAerial")
             }
             NavShortcut.COMPANY -> Intent("AUTONAVI_STANDARD_BROADCAST_RECV").apply {
                 putExtra("KEY_TYPE", 10040)
                 putExtra("DEST", 1)
-                putExtra("IS_START_NAVI", 0)
+                putExtra("IS_START_NAVI", 1)
                 putExtra("SOURCE_APP", "QinAerial")
             }
             NavShortcut.SEARCH -> Intent("AUTONAVI_STANDARD_BROADCAST_RECV").apply {
@@ -140,36 +178,115 @@ object AppRepository {
             }
         }
 
-        if (preferredPackage.isNotBlank() &&
-            context.packageManager.getLaunchIntentForPackage(preferredPackage) != null
-        ) {
-            if (preferredPackage == "com.autonavi.amapauto") {
+        when {
+            targetPkg == "com.autonavi.amapauto" -> {
+                // 优先高德车机版标准 URI Scheme（单次直达并切前台，避免广播与 URI 并发冲突）
+                val uris = when (shortcut) {
+                    NavShortcut.HOME -> listOf("androidauto://navi2SpecialDest?sourceApplication=QinAerial&dest=home")
+                    NavShortcut.COMPANY -> listOf("androidauto://navi2SpecialDest?sourceApplication=QinAerial&dest=company")
+                    NavShortcut.SEARCH -> listOf(
+                        "androidauto://keywordNavi?sourceApplication=QinAerial&keywords=",
+                        "androidauto://search?sourceApplication=QinAerial"
+                    )
+                    NavShortcut.CHARGE -> listOf("androidauto://keywordNavi?sourceApplication=QinAerial&keywords=%E5%85%85%E7%94%B5%E7%AB%99")
+                    NavShortcut.PARKING -> listOf("androidauto://keywordNavi?sourceApplication=QinAerial&keywords=%E5%81%9C%E8%BD%A6%E5%9C%BA")
+                }
+                if (uris.any { tryStartUri(context, it, targetPkg) }) return
+                // 回退：发送高德车机标准广播并拉起前台
                 runCatching { context.sendBroadcast(amapBroadcast) }
+                launchApp(context, targetPkg)
+                return
             }
-            launchApp(context, preferredPackage)
-            return
+
+            targetPkg == "com.autonavi.minimap" -> {
+                // 高德地图通用版：优先 androidamap/amapuri 深度链接，失败再回退广播+拉起
+                val uris = when (shortcut) {
+                    NavShortcut.HOME -> listOf(
+                        "androidamap://navi2SpecialDest?sourceApplication=QinAerial&dest=home",
+                        "amapuri://route/plan/?sourceApplication=QinAerial&dname=%E5%AE%B6&dev=0&t=0",
+                        "androidamap://poi?sourceApplication=QinAerial&keywords=%E5%AE%B6&dev=0"
+                    )
+                    NavShortcut.COMPANY -> listOf(
+                        "androidamap://navi2SpecialDest?sourceApplication=QinAerial&dest=company",
+                        "amapuri://route/plan/?sourceApplication=QinAerial&dname=%E5%85%AC%E5%8F%B8&dev=0&t=0",
+                        "androidamap://poi?sourceApplication=QinAerial&keywords=%E5%85%AC%E5%8F%B8&dev=0"
+                    )
+                    NavShortcut.SEARCH -> listOf(
+                        "androidamap://poi?sourceApplication=QinAerial&keywords=&dev=0",
+                        "amapuri://poi?sourceApplication=QinAerial&keywords="
+                    )
+                    NavShortcut.CHARGE -> listOf("androidamap://poi?sourceApplication=QinAerial&keywords=%E5%85%85%E7%94%B5%E7%AB%99&dev=0")
+                    NavShortcut.PARKING -> listOf("androidamap://poi?sourceApplication=QinAerial&keywords=%E5%81%9C%E8%BD%A6%E5%9C%BA&dev=0")
+                }
+                if (uris.any { tryStartUri(context, it, targetPkg) }) return
+                launchApp(context, targetPkg)
+                return
+            }
+
+            targetPkg != null && targetPkg.contains("baidu", ignoreCase = true) -> {
+                val uris = when (shortcut) {
+                    NavShortcut.HOME -> listOf("baidumap://map/navi?query=%E5%AE%B6&src=QinAerial")
+                    NavShortcut.COMPANY -> listOf("baidumap://map/navi?query=%E5%85%AC%E5%8F%B8&src=QinAerial")
+                    NavShortcut.SEARCH -> listOf("baidumap://map/place/search?query=&src=QinAerial")
+                    NavShortcut.CHARGE -> listOf("baidumap://map/place/search?query=%E5%85%85%E7%94%B5%E7%AB%99&src=QinAerial")
+                    NavShortcut.PARKING -> listOf("baidumap://map/place/search?query=%E5%81%9C%E8%BD%A6%E5%9C%BA&src=QinAerial")
+                }
+                if (uris.any { tryStartUri(context, it, targetPkg) }) return
+                launchApp(context, targetPkg)
+                return
+            }
+
+            targetPkg != null -> {
+                val q = when (shortcut) {
+                    NavShortcut.HOME -> "家"
+                    NavShortcut.COMPANY -> "公司"
+                    NavShortcut.SEARCH -> ""
+                    NavShortcut.CHARGE -> "充电站"
+                    NavShortcut.PARKING -> "停车场"
+                }
+                if (tryStartUri(context, "geo:0,0?q=${Uri.encode(q)}", targetPkg)) return
+                launchApp(context, targetPkg)
+                return
+            }
         }
 
-        if (context.packageManager.getLaunchIntentForPackage("com.autonavi.amapauto") != null) {
-            runCatching { context.sendBroadcast(amapBroadcast) }
-            launchApp(context, "com.autonavi.amapauto")
-            return
-        }
-
-        val installedNav = KNOWN_NAV_PACKAGES.firstOrNull {
-            context.packageManager.getLaunchIntentForPackage(it) != null
-        }
-        if (installedNav != null) {
-            launchApp(context, installedNav)
-            return
-        }
-
-        val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(geoIntent) }.onFailure {
+        if (!tryStartUri(context, "geo:0,0?q=")) {
             Toast.makeText(context, "未检测到已安装的导航应用（推荐高德车机版）", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /**
+     * 直接返回比亚迪原车桌面（如 Launcher3），不再跳转到“默认主屏幕应用”设置页
+     */
+    fun launchStockLauncher(context: Context) {
+        HomeGuardState.markIntentionalStockVisit()
+        val pm = context.packageManager
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+        }
+        val candidates = pm.queryIntentActivities(homeIntent, PackageManager.MATCH_ALL)
+            .filter { it.activityInfo?.packageName != null && it.activityInfo.packageName != context.packageName }
+
+        // 优先匹配原厂 Launcher3 / BYD 原车桌面
+        val stock = candidates.firstOrNull { info ->
+            val pkg = info.activityInfo.packageName.lowercase()
+            pkg.contains("launcher3") || pkg.contains("byd") || pkg.contains("launcher")
+        } ?: candidates.firstOrNull()
+
+        if (stock != null) {
+            val comp = ComponentName(stock.activityInfo.packageName, stock.activityInfo.name)
+            val direct = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                component = comp
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
+            val ok = runCatching {
+                context.startActivity(direct)
+                true
+            }.getOrDefault(false)
+            if (ok) return
+        }
+        openHomeSettings(context)
     }
 
     fun openSystemSettings(context: Context) {

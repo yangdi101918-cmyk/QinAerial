@@ -12,8 +12,8 @@ android {
         applicationId = "com.qinplus.qinaerial"
         minSdk = 29
         targetSdk = 34
-        versionCode = 46
-        versionName = "2.20.0-final"
+        versionCode = 64
+        versionName = "2.39.0-final"
     }
 
     buildTypes {

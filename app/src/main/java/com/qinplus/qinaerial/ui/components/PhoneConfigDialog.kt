@@ -256,7 +256,7 @@ fun PhoneConfigDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "换内置壁纸",
+                                text = "壁纸设置",
                                 color = palette.primaryText,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold

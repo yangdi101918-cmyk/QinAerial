@@ -43,7 +43,10 @@ class PhoneConfigServer(
                 method == Method.POST && uri == "/api/app/icon" -> handleUploadIcon(session)
                 method == Method.POST && uri == "/api/app/icon/reset" -> handleResetIcon(session)
                 method == Method.POST && uri == "/api/app/meta" -> handleUpdateMeta(session)
+                method == Method.GET && uri == "/api/wallpaper/image" -> handleGetWallpaperImage(session)
                 method == Method.POST && uri == "/api/wallpaper" -> handleUploadWallpaper(session)
+                method == Method.POST && uri == "/api/wallpaper/select" -> handleSelectWallpaper(session)
+                method == Method.POST && uri == "/api/wallpaper/delete" -> handleDeleteWallpaper(session)
                 method == Method.POST && uri == "/api/wallpaper/reset" -> handleResetWallpaper(session)
                 else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not Found")
             }
@@ -68,9 +71,19 @@ class PhoneConfigServer(
                 put("hidden", app.packageName in cfg.hiddenPackages)
             })
         }
+        val activeWp = CustomAssetStore.getActiveWallpaperName(context)
+        val wpArr = JSONArray()
+        CustomAssetStore.listWallpapers(context).forEach { f ->
+            wpArr.put(JSONObject().apply {
+                put("name", f.name)
+                put("active", f.name == activeWp)
+            })
+        }
         val root = JSONObject().apply {
             put("ok", true)
-            put("hasWallpaper", CustomAssetStore.wallpaperFile(context).exists())
+            put("hasWallpaper", wpArr.length() > 0)
+            put("maxWallpapers", CustomAssetStore.MAX_CUSTOM_WALLPAPERS)
+            put("wallpapers", wpArr)
             put("apps", arr)
         }
         jsonResponse(Response.Status.OK, root.toString())
@@ -149,9 +162,32 @@ class PhoneConfigServer(
         return jsonResponse(Response.Status.OK, JSONObject().put("ok", saved).toString())
     }
 
+    private fun handleGetWallpaperImage(session: IHTTPSession): Response {
+        val name = session.parameters["name"]?.firstOrNull()
+            ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "missing name")
+        val f = CustomAssetStore.wallpaperFileByName(context, name)
+        if (!f.exists()) return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "not found")
+        val bytes = f.readBytes()
+        return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong())
+    }
+
+    private fun handleSelectWallpaper(session: IHTTPSession): Response {
+        val body = readJsonBody(session)
+        val name = body.optString("name", "")
+        val ok = name.isNotBlank() && CustomAssetStore.setActiveWallpaperName(context, name)
+        return jsonResponse(Response.Status.OK, JSONObject().put("ok", ok).toString())
+    }
+
+    private fun handleDeleteWallpaper(session: IHTTPSession): Response {
+        val body = readJsonBody(session)
+        val name = body.optString("name", "")
+        if (name.isNotBlank()) CustomAssetStore.deleteWallpaper(context, name)
+        return jsonResponse(Response.Status.OK, JSONObject().put("ok", true).toString())
+    }
+
     private fun handleResetWallpaper(session: IHTTPSession): Response {
         readJsonBody(session)
-        CustomAssetStore.deleteWallpaper(context)
+        CustomAssetStore.deleteWallpaper(context, null)
         return jsonResponse(Response.Status.OK, JSONObject().put("ok", true).toString())
     }
 

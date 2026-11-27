@@ -66,9 +66,10 @@ fun Modifier.liquidGlassCard(
     return this
         .clip(shape)
         .background(
-            Brush.verticalGradient(
+            brush = Brush.verticalGradient(
                 colors = listOf(palette.glassTop, palette.glassBottom)
-            )
+            ),
+            shape = shape
         )
         .border(
             width = 1.dp,

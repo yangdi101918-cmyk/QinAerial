@@ -1,23 +1,22 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover" />
-<meta name="color-scheme" content="light dark" />
-<title>秦·Aerial 手机配置台</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>秦·Aerial 手机无线配置中心</title>
 <style>
   :root {
     --bg: #0b132b;
     --surface: #141e36;
     --surface-2: #1c2844;
     --border: rgba(255,255,255,.10);
-    --text: #f8fafc;
+    --text: #f1f5f9;
     --sub: #94a3b8;
     --tab-text: #cbd5e1;
     --accent: #38bdf8;
     --accent-on: #082f49;
     --btn-bg: #243456;
-    --btn-text: #f8fafc;
+    --btn-text: #f1f5f9;
     --warn-bg: #334155;
     --warn-text: #fda4af;
     --icon-bg: #1e293b;
@@ -31,120 +30,239 @@
       --text: #0f172a;
       --sub: #64748b;
       --tab-text: #475569;
-      --accent: #0ea5e9;
+      --accent: #0284c7;
       --accent-on: #ffffff;
       --btn-bg: #e2e8f0;
       --btn-text: #1e293b;
-      --warn-bg: #fff1f2;
+      --warn-bg: #ffe4e6;
       --warn-text: #e11d48;
-      --icon-bg: #e2e8f0;
+      --icon-bg: #f1f5f9;
     }
   }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html, body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Segoe UI",sans-serif; background:var(--bg); color:var(--text); -webkit-overflow-scrolling:touch; }
-  header { padding:16px 20px; background:var(--surface); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:10; }
-  h1 { margin:0; font-size:18px; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+  .header { position:sticky; top:0; z-index:10; background:var(--surface); border-bottom:1px solid var(--border); padding:14px 16px; }
+  .header h1 { margin:0; font-size:18px; }
   .sub { font-size:12px; color:var(--sub); margin-top:4px; }
   .tabs { display:flex; gap:8px; padding:12px 16px; }
-  .tab { flex:1; text-align:center; padding:10px; border-radius:12px; background:var(--surface-2); color:var(--tab-text); font-weight:600; cursor:pointer; }
+  .tab { flex:1; text-align:center; padding:10px; border-radius:12px; background:var(--surface-2); color:var(--tab-text); font-weight:600; font-size:14px; cursor:pointer; }
   .tab.active { background:var(--accent); color:var(--accent-on); }
   .wrap { padding:0 16px 32px; }
-  .search { width:100%; padding:10px 14px; border-radius:12px; border:1px solid var(--border); background:var(--surface); color:var(--text); margin-bottom:12px; font-size:15px; outline:none; }
+  .search { width:100%; padding:10px 14px; border-radius:12px; border:1px solid var(--border); background:var(--surface); color:var(--text); margin-bottom:12px; font-size:14px; }
   .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:14px; margin-bottom:12px; }
-  .row { display:flex; align-items:center; gap:12px; }
+  .app-row { display:flex; align-items:center; gap:12px; }
   .icon { width:54px; height:54px; border-radius:14px; object-fit:cover; background:var(--icon-bg); flex-shrink:0; }
-  .info { flex:1; min-width:0; }
-  .title { font-weight:600; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .pkg { font-size:11px; color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+  .meta { flex:1; min-width:0; }
+  .title { font-size:15px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pkg { font-size:11px; color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
   button, label.btn { border:none; border-radius:10px; padding:7px 12px; font-size:13px; font-weight:600; background:var(--btn-bg); color:var(--btn-text); cursor:pointer; display:inline-block; }
   button.primary, label.btn.primary { background:var(--accent); color:var(--accent-on); }
   button.warn { background:var(--warn-bg); color:var(--warn-text); }
   input[type=file] { display:none; }
-  .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--accent); color:var(--accent-on); padding:10px 18px; border-radius:20px; font-weight:600; display:none; z-index:99; }
+  .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--accent); color:var(--accent-on); padding:10px 18px; border-radius:999px; font-size:13px; font-weight:700; display:none; z-index:99; white-space:nowrap; }
+  .wp-compare { display:grid; grid-template-columns:1fr 1fr; gap:2px; border-radius:14px; overflow:hidden; margin-top:12px; border:1px solid var(--border); background:#000; }
+  .wp-half { position:relative; aspect-ratio:16/10; overflow:hidden; }
+  .wp-half img { width:100%; height:100%; object-fit:cover; display:block; }
+  .wp-half.night img { filter:brightness(0.56) saturate(0.86) contrast(1.04); }
+  .wp-tag { position:absolute; top:8px; left:8px; font-size:11px; font-weight:700; padding:3px 8px; border-radius:999px; backdrop-filter:blur(8px); }
+  .wp-half.day .wp-tag { background:rgba(255,255,255,.82); color:#0f172a; }
+  .wp-half.night .wp-tag { background:rgba(15,23,42,.78); color:#f8fafc; }
+  .wp-mock-card { position:absolute; left:8px; right:8px; bottom:8px; border-radius:10px; padding:6px 8px; font-size:10px; font-weight:600; backdrop-filter:blur(10px); }
+  .wp-half.day .wp-mock-card { background:rgba(255,255,255,.76); color:#0f172a; border:1px solid rgba(15,23,42,.10); }
+  .wp-half.night .wp-mock-card { background:rgba(15,23,42,.72); color:#f8fafc; border:1px solid rgba(255,255,255,.14); }
+  .wp-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:12px; }
+  .wp-item { position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; border:2px solid transparent; background:var(--surface-2); cursor:pointer; }
+  .wp-item.selected { border-color:var(--accent); box-shadow:0 0 0 2px rgba(56,189,248,.35); }
+  .wp-item img { width:100%; height:100%; object-fit:cover; display:block; }
+  .wp-badge { position:absolute; left:6px; bottom:6px; font-size:10px; font-weight:700; padding:2px 6px; border-radius:999px; background:var(--accent); color:var(--accent-on); }
+  .wp-del { position:absolute; right:5px; top:5px; width:22px; height:22px; border-radius:50%; border:none; background:rgba(15,23,42,.75); color:#fff; font-size:13px; line-height:22px; padding:0; text-align:center; }
 </style>
 </head>
 <body>
-<header>
-  <h1>秦·Aerial 手机远程配置台</h1>
-  <div class="sub">修改图标、名称和壁纸后，车机桌面实时生效</div>
-</header>
+<div class="header">
+  <h1>秦·Aerial 无线自定义中心</h1>
+  <div class="sub">图标替换 · 改名 · 批量传壁纸（最多9张）· 昼夜浅色/深色对比预览</div>
+</div>
 <div class="tabs">
-  <div id="tab-apps" class="tab active" onclick="switchTab('apps')">应用图标与名称</div>
-  <div id="tab-wall" class="tab" onclick="switchTab('wall')">自定义壁纸</div>
+  <div class="tab active" id="tabApps" onclick="switchTab('apps')">应用与图标</div>
+  <div class="tab" id="tabWall" onclick="switchTab('wall')">车机壁纸</div>
 </div>
-<div id="panel-apps" class="wrap">
-  <input id="q" class="search" placeholder="搜索应用名称或包名..." oninput="renderApps()" />
-  <div id="app-list">加载中...</div>
+
+<div class="wrap" id="panelApps">
+  <input class="search" id="searchBox" placeholder="搜索应用名称或包名..." oninput="renderApps()">
+  <div id="appList">加载车机应用列表中...</div>
 </div>
-<div id="panel-wall" class="wrap" style="display:none;">
+
+<div class="wrap" id="panelWall" style="display:none;">
   <div class="card">
-    <div class="title">桌面自定义壁纸</div>
-    <div class="pkg" id="wall-status">检查中...</div>
-    <div class="pkg">仅需上传 1 张壁纸，车机切换白天浅色 / 夜间深色时自动调暗护眼或提亮通透</div>
+    <div class="title">自定义车机壁纸设置（最多 9 张 · 昼夜效果对比）</div>
+    <div class="sub" id="wpCountText">支持一次多选最多 9 张；点击下方任意壁纸可预览白天浅色/夜晚深色对比效果，并选择单张设为当前壁纸。</div>
     <div class="actions">
-      <label class="btn primary">选择图片上传<input type="file" accept="image/*" onchange="uploadWall(event)" /></label>
-      <button class="warn" onclick="resetWall()">恢复内置壁纸</button>
+      <label class="btn primary">上传壁纸（最多9张）<input id="wpFile" type="file" accept="image/*" multiple onchange="uploadWallpapers(this.files)"></label>
+      <button class="warn" onclick="resetWallpaper()">清空全部并恢复内置壁纸</button>
     </div>
+
+    <!-- 选中壁纸的白天浅色 vs 夜晚深色对比效果卡片 -->
+    <div id="wpCompareBox" style="display:none;">
+      <div class="wp-compare">
+        <div class="wp-half day">
+          <img id="wpPreviewDay" src="" alt="白天浅色预览">
+          <span class="wp-tag">☀ 白天浅色模式</span>
+          <div class="wp-mock-card">快捷导航 · 浅色磨砂卡片效果</div>
+        </div>
+        <div class="wp-half night">
+          <img id="wpPreviewNight" src="" alt="夜晚深色预览">
+          <span class="wp-tag">🌙 夜晚深色模式</span>
+          <div class="wp-mock-card">快捷导航 · 夜间自动压暗护眼</div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="btnApplyWp" onclick="applySelectedWallpaper()">设为当前单张壁纸</button>
+        <button class="warn" onclick="deleteSelectedWallpaper()">删除这张壁纸</button>
+      </div>
+    </div>
+
+    <div id="wpGrid" class="wp-grid"></div>
   </div>
 </div>
-<div id="toast" class="toast"></div>
+
+<div class="toast" id="toast"></div>
 <script>
 let allApps = [];
-let ts = Date.now();
-function showToast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; setTimeout(()=>t.style.display='none',1800); }
-function switchTab(name){
-  document.getElementById('tab-apps').className='tab'+(name==='apps'?' active':'');
-  document.getElementById('tab-wall').className='tab'+(name==='wall'?' active':'');
-  document.getElementById('panel-apps').style.display=name==='apps'?'block':'none';
-  document.getElementById('panel-wall').style.display=name==='wall'?'block':'none';
+let allWallpapers = [];
+let selectedWpName = null;
+let maxWallpapers = 9;
+let iconVer = Date.now();
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2400);
 }
-async function loadData(){
+
+function switchTab(tab) {
+  document.getElementById('tabApps').classList.toggle('active', tab === 'apps');
+  document.getElementById('tabWall').classList.toggle('active', tab === 'wall');
+  document.getElementById('panelApps').style.display = tab === 'apps' ? 'block' : 'none';
+  document.getElementById('panelWall').style.display = tab === 'wall' ? 'block' : 'none';
+}
+
+async function loadApps() {
   const res = await fetch('/api/apps');
   const data = await res.json();
   allApps = data.apps || [];
-  document.getElementById('wall-status').textContent = data.hasWallpaper ? '已上传自定义壁纸（昼夜自动调色）' : '当前使用内置 Celosia 渐变壁纸';
-  ts = Date.now();
+  allWallpapers = data.wallpapers || [];
+  maxWallpapers = data.maxWallpapers || 9;
+  if (!selectedWpName || !allWallpapers.some(w => w.name === selectedWpName)) {
+    const active = allWallpapers.find(w => w.active);
+    selectedWpName = active ? active.name : (allWallpapers[0] ? allWallpapers[0].name : null);
+  }
   renderApps();
+  renderWallpapers();
 }
-function renderApps(){
-  const kw = (document.getElementById('q').value || '').toLowerCase();
-  const list = allApps.filter(a => a.displayLabel.toLowerCase().includes(kw) || a.pkg.toLowerCase().includes(kw));
-  document.getElementById('app-list').innerHTML = list.map(a => `
+
+function renderWallpapers() {
+  const countEl = document.getElementById('wpCountText');
+  const grid = document.getElementById('wpGrid');
+  const cmpBox = document.getElementById('wpCompareBox');
+  countEl.textContent = `已上传 ${allWallpapers.length} / ${maxWallpapers} 张壁纸 · 点击缩略图查看昼夜对比并设为当前壁纸`;
+
+  if (!allWallpapers.length) {
+    cmpBox.style.display = 'none';
+    grid.innerHTML = '<div class="sub" style="grid-column:1/-1;padding:12px 0;">暂未上传自定义壁纸，当前使用内置壁纸</div>';
+    return;
+  }
+
+  const cur = allWallpapers.find(w => w.name === selectedWpName) || allWallpapers[0];
+  selectedWpName = cur.name;
+  const imgUrl = `/api/wallpaper/image?name=${encodeURIComponent(cur.name)}&v=${iconVer}`;
+  document.getElementById('wpPreviewDay').src = imgUrl;
+  document.getElementById('wpPreviewNight').src = imgUrl;
+  document.getElementById('btnApplyWp').textContent = cur.active ? '✓ 当前已设为车机壁纸' : '设为当前单张壁纸';
+  cmpBox.style.display = 'block';
+
+  grid.innerHTML = allWallpapers.map(wp => `
+    <div class="wp-item ${wp.name === selectedWpName ? 'selected' : ''}" onclick="previewWallpaper('${wp.name}')">
+      <img src="/api/wallpaper/image?name=${encodeURIComponent(wp.name)}&v=${iconVer}" alt="">
+      ${wp.active ? '<span class="wp-badge">使用中</span>' : ''}
+      <button class="wp-del" title="删除" onclick="event.stopPropagation();deleteWallpaper('${wp.name}')">×</button>
+    </div>
+  `).join('');
+}
+
+function previewWallpaper(name) {
+  selectedWpName = name;
+  renderWallpapers();
+}
+
+async function applySelectedWallpaper() {
+  if (!selectedWpName) return;
+  await fetch('/api/wallpaper/select', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name: selectedWpName})});
+  await loadApps();
+  showToast('已将该壁纸设为车机当前壁纸');
+}
+
+async function deleteSelectedWallpaper() {
+  if (!selectedWpName) return;
+  await deleteWallpaper(selectedWpName);
+}
+
+function renderApps() {
+  const kw = (document.getElementById('searchBox').value || '').trim().toLowerCase();
+  const filtered = allApps.filter(a => !kw || a.displayLabel.toLowerCase().includes(kw) || a.pkg.toLowerCase().includes(kw));
+  const box = document.getElementById('appList');
+  if (!filtered.length) { box.innerHTML = '<div class="card">未匹配到应用</div>'; return; }
+  box.innerHTML = filtered.map(a => `
     <div class="card">
-      <div class="row">
-        <img class="icon" src="/api/icon?pkg=${encodeURIComponent(a.pkg)}&t=${ts}" />
-        <div class="info">
+      <div class="app-row">
+        <img class="icon" src="/api/icon?pkg=${encodeURIComponent(a.pkg)}&v=${iconVer}" alt="">
+        <div class="meta">
           <div class="title">${a.displayLabel}${a.pinned?' · 已置顶':''}${a.hidden?' · 已隐藏':''}</div>
           <div class="pkg">${a.pkg}</div>
         </div>
       </div>
       <div class="actions">
-        <label class="btn primary">换图标<input type="file" accept="image/*" onchange="uploadIcon(event,'${a.pkg}')" /></label>
-        ${a.hasCustomIcon ? `<button class="warn" onclick="resetIcon('${a.pkg}')">还原图标</button>` : ''}
-        <button onclick="renameApp('${a.pkg}','${a.displayLabel.replace(/['"\\]/g,'')}')">改名称</button>
-        <button onclick="toggleMeta('${a.pkg}','pinned',${!a.pinned})">${a.pinned?'取消置顶':'置顶主页'}</button>
-        <button onclick="toggleMeta('${a.pkg}','hidden',${!a.hidden})">${a.hidden?'取消隐藏':'隐藏应用'}</button>
+        <label class="btn primary">换图标<input type="file" accept="image/*" onchange="uploadIcon('${a.pkg}', this.files[0])"></label>
+        ${a.hasCustomIcon ? `<button onclick="resetIcon('${a.pkg}')">还原图标</button>` : ''}
+        <button onclick="renameApp('${a.pkg}', '${a.displayLabel.replace(/'/g,"\\'")}')">改名</button>
+        <button onclick="toggleMeta('${a.pkg}','pinned',${!a.pinned})">${a.pinned?'取消置顶':'置顶Dock'}</button>
+        <button class="warn" onclick="toggleMeta('${a.pkg}','hidden',${!a.hidden})">${a.hidden?'取消隐藏':'隐藏'}</button>
       </div>
-    </div>`).join('');
+    </div>
+  `).join('');
 }
-function resizeFile(file, maxEdge, mime, quality){
+
+function resizeFile(file, maxEdge, mime, quality) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
         let w = img.width, h = img.height;
-        if(w > maxEdge || h > maxEdge){
-          const r = maxEdge / Math.max(w, h);
-          w = Math.round(w * r); h = Math.round(h * r);
+        const scale = Math.min(1, maxEdge / Math.max(w, h));
+        const targetW = Math.max(1, Math.round(w * scale));
+        const targetH = Math.max(1, Math.round(h * scale));
+        let cur = img, cw = w, ch = h;
+        while (cw * 0.5 > targetW && ch * 0.5 > targetH) {
+          cw = Math.max(targetW, Math.round(cw * 0.5));
+          ch = Math.max(targetH, Math.round(ch * 0.5));
+          const step = document.createElement('canvas');
+          step.width = cw; step.height = ch;
+          const sctx = step.getContext('2d');
+          sctx.imageSmoothingEnabled = true;
+          sctx.imageSmoothingQuality = 'high';
+          sctx.drawImage(cur, 0, 0, cw, ch);
+          cur = step;
         }
         const c = document.createElement('canvas');
-        c.width = w; c.height = h;
+        c.width = targetW; c.height = targetH;
         const ctx = c.getContext('2d');
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, w, h);
+        ctx.drawImage(cur, 0, 0, targetW, targetH);
         resolve(c.toDataURL(mime, quality));
       };
       img.onerror = reject;
@@ -154,46 +272,72 @@ function resizeFile(file, maxEdge, mime, quality){
     reader.readAsDataURL(file);
   });
 }
-async function uploadIcon(ev, pkg){
-  const file = ev.target.files[0]; if(!file) return;
-  showToast('正在高质量压缩上传图标...');
+
+async function uploadIcon(pkg, file) {
+  if (!file) return;
+  showToast('正在高清压缩并上传图标...');
   const b64 = await resizeFile(file, 320, 'image/png', 0.95);
   const r = await fetch('/api/app/icon', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pkg, imageBase64:b64})});
-  showToast(r.ok ? '图标已更新到车机' : '上传失败，请重试');
-  loadData();
+  const d = await r.json();
+  if (d.ok) { iconVer = Date.now(); await loadApps(); showToast('车机图标已实时刷新'); }
 }
-async function resetIcon(pkg){
+
+async function resetIcon(pkg) {
   await fetch('/api/app/icon/reset', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pkg})});
-  showToast('已还原默认图标');
-  loadData();
+  iconVer = Date.now(); await loadApps(); showToast('已还原系统图标');
 }
-async function renameApp(pkg, current){
-  const name = prompt('输入新的显示名称（留空则恢复原名）：', current);
-  if(name === null) return;
+
+async function renameApp(pkg, current) {
+  const name = prompt('输入新的显示名称（留空则恢复原名）:', current);
+  if (name === null) return;
   await fetch('/api/app/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pkg, customLabel:name})});
-  showToast('名称已保存');
-  loadData();
+  await loadApps(); showToast('名称已同步到车机');
 }
-async function toggleMeta(pkg, field, value){
-  const body = {pkg}; body[field] = value;
-  await fetch('/api/app/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-  showToast('已更新');
-  loadData();
+
+async function toggleMeta(pkg, field, val) {
+  const payload = { pkg }; payload[field] = val;
+  await fetch('/api/app/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+  await loadApps(); showToast('设置已同步');
 }
-async function uploadWall(ev){
-  const file = ev.target.files[0]; if(!file) return;
-  showToast('正在上传壁纸...');
-  const b64 = await resizeFile(file, 1280, 'image/jpeg', 0.88);
-  const r = await fetch('/api/wallpaper', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({imageBase64:b64})});
-  showToast(r.ok ? '壁纸已同步到车机（昼夜自动适配）' : '壁纸上传失败，请重试');
-  loadData();
+
+async function uploadWallpapers(fileList) {
+  if (!fileList || !fileList.length) return;
+  const files = Array.from(fileList).slice(0, maxWallpapers);
+  if (fileList.length > maxWallpapers) {
+    showToast(`单次最多上传 ${maxWallpapers} 张，已自动选取前 ${maxWallpapers} 张`);
+  }
+  let okCount = 0;
+  for (let i = 0; i < files.length; i++) {
+    showToast(`正在上传壁纸 ${i + 1} / ${files.length}...`);
+    const b64 = await resizeFile(files[i], 1280, 'image/jpeg', 0.88);
+    const r = await fetch('/api/wallpaper', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({imageBase64:b64})});
+    const d = await r.json();
+    if (d.ok) okCount++;
+  }
+  document.getElementById('wpFile').value = '';
+  iconVer = Date.now();
+  selectedWpName = null;
+  await loadApps();
+  showToast(`已成功上传 ${okCount} 张壁纸，可点选预览昼夜对比`);
 }
-async function resetWall(){
-  await fetch('/api/wallpaper/reset', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({})});
+
+async function deleteWallpaper(name) {
+  await fetch('/api/wallpaper/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
+  if (selectedWpName === name) selectedWpName = null;
+  iconVer = Date.now();
+  await loadApps();
+  showToast('已删除该壁纸');
+}
+
+async function resetWallpaper() {
+  await fetch('/api/wallpaper/reset', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+  selectedWpName = null;
+  iconVer = Date.now();
+  await loadApps();
   showToast('已恢复内置壁纸');
-  loadData();
 }
-loadData();
+
+loadApps();
 </script>
 </body>
 </html>

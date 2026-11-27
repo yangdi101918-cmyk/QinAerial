@@ -9,6 +9,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as lazyListItems
 import androidx.compose.ui.platform.LocalContext
 import com.qinplus.qinaerial.data.AppRepository
@@ -20,7 +21,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -33,6 +42,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.lerp
 import kotlin.math.absoluteValue
@@ -86,7 +96,17 @@ import com.qinplus.qinaerial.data.AppInfo
 import com.qinplus.qinaerial.data.BydVehicleState
 import com.qinplus.qinaerial.data.LauncherConfig
 import com.qinplus.qinaerial.data.MediaState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.qinplus.qinaerial.data.CustomAssetStore
+import com.qinplus.qinaerial.data.LiveMapState
+import com.qinplus.qinaerial.data.NavGuidanceState
 import com.qinplus.qinaerial.data.NavShortcut
+import com.qinplus.qinaerial.map.AmapGuidanceBridge
+import com.qinplus.qinaerial.map.LiveGpsMapCanvas
+import com.qinplus.qinaerial.media.MediaStateHolder
 import com.qinplus.qinaerial.ui.components.AppIconView
 import com.qinplus.qinaerial.ui.components.CarPlayDock
 import com.qinplus.qinaerial.ui.components.PhoneConfigDialog
@@ -110,13 +130,18 @@ fun HomeScreen(
     customWallpaper: Bitmap?,
     apps: List<AppInfo>,
     mediaState: MediaState,
+    liveMapState: LiveMapState,
+    navGuidance: NavGuidanceState,
     vehicleState: BydVehicleState,
     serverUrl: String,
     onNavAction: (NavShortcut) -> Unit,
+    onLaunchPreferredNav: () -> Unit,
     onLaunchApp: (String) -> Unit,
+    onLaunchStockLauncher: () -> Unit,
     onOpenHomeSettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onRequestMediaPermission: () -> Unit,
+    onRequestLocationPermission: () -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
@@ -150,6 +175,8 @@ fun HomeScreen(
     var appsManageMode by remember { mutableStateOf(false) }
     var cardPickerType by remember { mutableStateOf<String?>(null) } // "nav" | "music"
     var cardPickerShowAll by remember { mutableStateOf(false) }
+    var showMediaPermissionGuide by remember { mutableStateOf(false) }
+    var showWallpaperGallery by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     // 审计修复：拦截返回键，绝不会在主页误触返回键退出回原厂桌面
@@ -224,7 +251,6 @@ fun HomeScreen(
                 isDark = effectiveDark,
                 palette = palette,
                 onLaunchApp = onLaunchApp,
-                onOpenStockLauncher = onOpenHomeSettings,
                 onOpenPhoneConfig = { onPhoneConfigVisibilityChanged(true); showPhoneConfig = true },
                 onCyclePage = {
                     pagerScope.launch { pagerState.animateScrollToPage((pagerState.currentPage + 1) % 2, animationSpec = spring(dampingRatio = 0.96f, stiffness = 240f)) }
@@ -265,24 +291,37 @@ fun HomeScreen(
                             }
                     ) {
                     when (page) {
-                        0 -> DashboardContent(
-                            palette = palette,
-                            isDark = effectiveDark,
-                            clearGlassIcons = config.clearGlassIcons,
-                            mediaState = mediaState,
-                            activeNavLabel = apps.firstOrNull { it.packageName == config.preferredNavPackage }?.displayLabel ?: "高德车机版",
-                            preferredMusicPackage = config.preferredMusicPackage,
-                            onNavAction = onNavAction,
-                            onLaunchApp = onLaunchApp,
-                            onLongPressNavCard = { cardPickerShowAll = false; cardPickerType = "nav" },
-                            onLongPressMusicCard = { cardPickerShowAll = false; cardPickerType = "music" },
-                            onRequestMediaPermission = onRequestMediaPermission,
-                            onMediaPrev = onMediaPrev,
-                            onMediaPlayPause = onMediaPlayPause,
-                            onMediaNext = onMediaNext,
-                            onMediaSeek = onMediaSeek,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        0 -> {
+                            val activeNavApp = remember(apps, config.preferredNavPackage) {
+                                apps.firstOrNull { it.packageName == config.preferredNavPackage }
+                                    ?: apps.firstOrNull { it.packageName == "com.autonavi.amapauto" }
+                                    ?: apps.firstOrNull { it.packageName == "com.autonavi.minimap" }
+                                    ?: apps.firstOrNull { it.packageName.contains("baidu", true) && it.packageName.contains("map", true) }
+                            }
+                            DashboardContent(
+                                palette = palette,
+                                isDark = effectiveDark,
+                                clearGlassIcons = config.clearGlassIcons,
+                                mediaState = mediaState,
+                                liveMapState = liveMapState,
+                                navGuidance = navGuidance,
+                                activeNavApp = activeNavApp,
+                                onRequestLocationPermission = onRequestLocationPermission,
+                                activeNavLabel = activeNavApp?.displayLabel ?: "高德车机版",
+                                preferredMusicPackage = config.preferredMusicPackage,
+                                onNavAction = onNavAction,
+                                onLaunchPreferredNav = onLaunchPreferredNav,
+                                onLaunchApp = onLaunchApp,
+                                onLongPressNavCard = { cardPickerShowAll = false; cardPickerType = "nav" },
+                                onLongPressMusicCard = { cardPickerShowAll = false; cardPickerType = "music" },
+                                onOpenMediaPermissionGuide = { showMediaPermissionGuide = true },
+                                onMediaPrev = onMediaPrev,
+                                onMediaPlayPause = onMediaPlayPause,
+                                onMediaNext = onMediaNext,
+                                onMediaSeek = onMediaSeek,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
 
                         else -> AppsGridContent(
                             apps = if (appsManageMode) apps else visibleApps,
@@ -294,6 +333,7 @@ fun HomeScreen(
                             palette = palette,
                             onToggleManage = { appsManageMode = !appsManageMode },
                             onOpenPhoneConfig = { onPhoneConfigVisibilityChanged(true); showPhoneConfig = true },
+                            onLaunchStockLauncher = onLaunchStockLauncher,
                             onLaunchApp = onLaunchApp,
                             onTogglePinned = onTogglePinned,
                             onToggleHidden = onToggleHidden,
@@ -443,6 +483,361 @@ fun HomeScreen(
             }
         }
 
+        if (showMediaPermissionGuide) {
+            val clipboard = LocalClipboardManager.current
+            val adbCmd = remember(ctx) { MediaStateHolder.adbGrantCommand(ctx) }
+            var copied by remember { mutableStateOf(false) }
+            val dialogBg = if (effectiveDark) Color(0xF011192A) else Color(0xF5FFFFFF)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x99000000))
+                    .clickable { showMediaPermissionGuide = false }
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth(0.58f)
+                        .clip(SmoothCornerShape(26.dp, 0.6f))
+                        .background(dialogBg)
+                        .clickable(enabled = false) {}
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "开启音乐封面 / 进度 / 歌词同步（DiLink 3.0 专属指引）",
+                        color = palette.primaryText,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "比亚迪 DiLink 3.0 隐藏了系统「通知使用权」开关，直接跳转会提示“多媒体系统不支持该操作”。切歌/播放按钮当前已可直接使用；如需同步专辑封面、进度条与歌词，在甲壳虫 ADB 实用工具（127.0.0.1:5555）命令行里执行下面这一句即可永久授权：",
+                        color = palette.secondaryText,
+                        fontSize = 12.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(SmoothCornerShape(14.dp, 0.6f))
+                            .background(palette.innerSurface)
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = adbCmd,
+                            color = palette.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(SmoothCornerShape(14.dp, 0.6f))
+                                .background(palette.accent)
+                                .clickable {
+                                    clipboard.setText(AnnotatedString(adbCmd))
+                                    copied = true
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (copied) "已复制命令" else "复制 ADB 命令",
+                                color = palette.accentOnColor,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(44.dp)
+                                .clip(SmoothCornerShape(14.dp, 0.6f))
+                                .background(palette.innerSurface)
+                                .clickable { onRequestMediaPermission() }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("尝试打开系统设置", color = palette.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(44.dp)
+                                .clip(SmoothCornerShape(14.dp, 0.6f))
+                                .background(palette.innerSurface)
+                                .clickable { showMediaPermissionGuide = false }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("关闭", color = palette.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showWallpaperGallery) {
+            val wpFiles = remember(showWallpaperGallery, customWallpaper) {
+                CustomAssetStore.listWallpapers(ctx)
+            }
+            val currentActiveName = remember(showWallpaperGallery, customWallpaper) {
+                CustomAssetStore.getActiveWallpaperName(ctx)
+            }
+            var selectedName by remember(wpFiles, currentActiveName) {
+                mutableStateOf(currentActiveName ?: wpFiles.firstOrNull()?.name)
+            }
+            val previewBmp = remember(selectedName, customWallpaper) {
+                selectedName?.let { CustomAssetStore.loadWallpaperByName(ctx, it, 640)?.asImageBitmap() }
+            }
+            val dialogBg = if (effectiveDark) Color(0xF211192A) else Color(0xF7FFFFFF)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x99000000))
+                    .clickable { showWallpaperGallery = false }
+                    .padding(22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth(0.78f)
+                        .fillMaxHeight(0.88f)
+                        .clip(SmoothCornerShape(26.dp, 0.6f))
+                        .background(dialogBg)
+                        .clickable(enabled = false) {}
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "壁纸设置 · 单张选择与昼夜对比",
+                                color = palette.primaryText,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "已上传 ${wpFiles.size} / ${CustomAssetStore.MAX_CUSTOM_WALLPAPERS} 张壁纸 · 左侧白天浅色原彩 / 右侧夜晚深色自动防眩光",
+                                color = palette.secondaryText,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(SmoothCornerShape(12.dp, 0.6f))
+                                .background(palette.innerSurface)
+                                .clickable { showWallpaperGallery = false }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text("完成", color = palette.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    // 上半部分：白天浅色模式 vs 夜晚深色模式 实时左右分屏对比预览
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(SmoothCornerShape(18.dp, 0.6f))
+                                .background(wallpaperBrush(config.wallpaperIndex, isDark = false))
+                        ) {
+                            if (previewBmp != null) {
+                                Image(
+                                    bitmap = previewBmp,
+                                    contentDescription = "白天浅色壁纸预览",
+                                    contentScale = ContentScale.Crop,
+                                    filterQuality = FilterQuality.High,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(10.dp)
+                                    .clip(SmoothCornerShape(10.dp, 0.6f))
+                                    .background(Color(0xD9FFFFFF))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text("白天浅色模式", color = Color(0xFF0F172A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(10.dp)
+                                    .clip(SmoothCornerShape(12.dp, 0.6f))
+                                    .background(Color(0xCCFFFFFF))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text("浅色磨砂卡片 · 清晰通透", color = Color(0xFF0F172A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(SmoothCornerShape(18.dp, 0.6f))
+                                .background(wallpaperBrush(config.wallpaperIndex, isDark = true))
+                        ) {
+                            if (previewBmp != null) {
+                                val nightFilter = remember { adaptiveWallpaperColorFilter(true) }
+                                Image(
+                                    bitmap = previewBmp,
+                                    contentDescription = "夜晚深色壁纸预览",
+                                    contentScale = ContentScale.Crop,
+                                    filterQuality = FilterQuality.High,
+                                    colorFilter = nightFilter,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(10.dp)
+                                    .clip(SmoothCornerShape(10.dp, 0.6f))
+                                    .background(Color(0xCC0F172A))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text("夜晚深色模式", color = Color(0xFFF8FAFC), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(10.dp)
+                                    .clip(SmoothCornerShape(12.dp, 0.6f))
+                                    .background(Color(0xB80F172A))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text("深色磨砂卡片 · 夜间护眼防眩光", color = Color(0xFFF8FAFC), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    // 下半部分：已上传壁纸缩略图单张选择栏
+                    if (wpFiles.isNotEmpty()) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth().height(76.dp)
+                        ) {
+                            lazyListItems(wpFiles, key = { it.name }) { file ->
+                                val thumb = remember(file.name) {
+                                    CustomAssetStore.loadWallpaperByName(ctx, file.name, 220)?.asImageBitmap()
+                                }
+                                val isSel = file.name == selectedName
+                                val isCur = file.name == currentActiveName
+                                Box(
+                                    modifier = Modifier
+                                        .width(126.dp)
+                                        .fillMaxHeight()
+                                        .clip(SmoothCornerShape(14.dp, 0.6f))
+                                        .background(if (isSel) palette.accent else palette.innerSurface)
+                                        .clickable {
+                                            selectedName = file.name
+                                            CustomAssetStore.setActiveWallpaperName(ctx, file.name)
+                                        }
+                                        .padding(if (isSel) 2.5.dp else 0.dp)
+                                ) {
+                                    if (thumb != null) {
+                                        Image(
+                                            bitmap = thumb,
+                                            contentDescription = file.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(SmoothCornerShape(12.dp, 0.6f))
+                                        )
+                                    }
+                                    if (isCur) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(5.dp)
+                                                .clip(SmoothCornerShape(8.dp, 0.6f))
+                                                .background(palette.accent)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("使用中", color = palette.accentOnColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 底部操作按钮行
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (selectedName != null) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(SmoothCornerShape(14.dp, 0.6f))
+                                    .background(palette.accent)
+                                    .clickable {
+                                        selectedName?.let { CustomAssetStore.setActiveWallpaperName(ctx, it) }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (selectedName == currentActiveName) "当前已设为桌面壁纸" else "设为当前单张壁纸",
+                                    color = palette.accentOnColor,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .clip(SmoothCornerShape(14.dp, 0.6f))
+                                    .background(palette.innerSurface)
+                                    .clickable {
+                                        selectedName?.let { CustomAssetStore.deleteWallpaper(ctx, it) }
+                                    }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("删除此张", color = palette.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(42.dp)
+                                .clip(SmoothCornerShape(14.dp, 0.6f))
+                                .background(palette.innerSurface)
+                                .clickable {
+                                    CustomAssetStore.deleteWallpaper(ctx, null)
+                                    onNextWallpaper()
+                                }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("切换内置壁纸", color = palette.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
         if (showPhoneConfig) {
             PhoneConfigDialog(
                 serverUrl = serverUrl,
@@ -458,7 +853,7 @@ fun HomeScreen(
                 onToggleClearIcons = onToggleClearIcons,
                 onToggleFrostedCards = onToggleFrostedCards,
                 onToggleGuard = onToggleGuard,
-                onNextBuiltinWallpaper = onNextWallpaper,
+                onNextBuiltinWallpaper = { showPhoneConfig = false; onPhoneConfigVisibilityChanged(false); showWallpaperGallery = true },
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onOpenHomeSettings = onOpenHomeSettings,
                 onDismiss = { showPhoneConfig = false; onPhoneConfigVisibilityChanged(false) }
@@ -474,36 +869,48 @@ private fun DashboardContent(
     isDark: Boolean,
     clearGlassIcons: Boolean,
     mediaState: MediaState,
+    liveMapState: LiveMapState,
+    navGuidance: NavGuidanceState,
+    activeNavApp: AppInfo?,
+    onRequestLocationPermission: () -> Unit,
     activeNavLabel: String,
     preferredMusicPackage: String,
     onNavAction: (NavShortcut) -> Unit,
+    onLaunchPreferredNav: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onLongPressNavCard: () -> Unit,
     onLongPressMusicCard: () -> Unit,
-    onRequestMediaPermission: () -> Unit,
+    onOpenMediaPermissionGuide: () -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
     onMediaSeek: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showLyrics by remember { mutableStateOf(false) }
+
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 左侧 7/12：导航大卡 + 右上角 iOS 27 持久 Mini-Player
+        // 左侧 7/12：导航大卡（42.dp 同心大圆角 = 底部 28.dp 跑道圆按钮 + 14.dp 内边距，与左侧 43.dp 跑道 Dock 与右侧音乐卡完全协调）
         Box(
             modifier = Modifier
                 .weight(0.58f)
                 .fillMaxHeight()
-                .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
+                .liquidGlassCard(palette = palette, cornerRadius = 42.dp)
+                .clickable(onClick = onLaunchPreferredNav)
         ) {
-            MapSchematicCanvas(isDark = isDark)
+            if (liveMapState.hasFix) {
+                LiveGpsMapCanvas(mapState = liveMapState, isDark = isDark)
+            } else {
+                MapSchematicCanvas(isDark = isDark)
+            }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(12.dp),
+                    .padding(14.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -511,237 +918,609 @@ private fun DashboardContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top
                 ) {
-                    Column(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
-                            .liquidGlassCard(palette = palette, cornerRadius = 16.dp)
+                            .height(56.dp)
+                            .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
                             .combinedClickable(
-                                onClick = { onNavAction(NavShortcut.SEARCH) },
+                                onClick = onLaunchPreferredNav,
                                 onLongClick = onLongPressNavCard
                             )
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .padding(horizontal = 16.dp)
                     ) {
-                        Text(
-                            text = "快捷导航 · $activeNavLabel",
-                            color = palette.primaryText,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "点击导航 · 长按切换地图应用",
-                            color = palette.secondaryText,
-                            fontSize = 11.sp
-                        )
+                        if (navGuidance.isNavigating) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accent.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = navGuidance.turnArrow,
+                                    color = palette.accent,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column {
+                                val distTxt = AmapGuidanceBridge.formatMeters(navGuidance.segRemainMeters)
+                                val titleLine = if (distTxt.isNotBlank()) "${distTxt}后${navGuidance.turnActionText}" else navGuidance.turnActionText
+                                Text(
+                                    text = titleLine.ifBlank { "正在导航 · $activeNavLabel" },
+                                    color = palette.primaryText,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val remainTxt = buildString {
+                                    if (navGuidance.nextRoadName.isNotBlank()) append("进入${navGuidance.nextRoadName}")
+                                    if (navGuidance.routeRemainMeters > 0) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append("剩 ${AmapGuidanceBridge.formatMeters(navGuidance.routeRemainMeters)}")
+                                    }
+                                    if (navGuidance.routeRemainSeconds > 0) {
+                                        if (isNotEmpty()) append(" / ")
+                                        append(AmapGuidanceBridge.formatEta(navGuidance.routeRemainSeconds))
+                                    }
+                                }.ifBlank { "高德导航联动中 · 长按切换地图" }
+                                Text(
+                                    text = remainTxt,
+                                    color = palette.secondaryText,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            if (activeNavApp != null) {
+                                AppIconView(
+                                    app = activeNavApp,
+                                    sizeDp = 34,
+                                    clearGlassStyle = clearGlassIcons,
+                                    isDark = isDark
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "快捷导航 · $activeNavLabel",
+                                    color = palette.primaryText,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (liveMapState.hasFix) "实时 GPS 定位中 · 长按切换地图" else "点击卡片打开地图 · 长按切换地图",
+                                    color = palette.secondaryText,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
                     }
 
-
+                    // 右上角：与左上角导航胶囊等高的 56.dp 正圆车速表（28.dp 半径 + 14.dp 内边距 = 42.dp 严格同心）
+                    if (liveMapState.hasLocationPermission) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .liquidGlassCard(palette = palette, cornerRadius = 28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = if (liveMapState.hasFix) "${liveMapState.speedKmh}" else "--",
+                                    color = palette.primaryText,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 19.sp
+                                )
+                                Text(
+                                    text = if (liveMapState.hasFix) "km/h" else "GPS",
+                                    color = palette.secondaryText,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    lineHeight = 10.sp
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
+                                .clickable(onClick = onRequestLocationPermission),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "定位",
+                                    color = palette.accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 15.sp
+                                )
+                                Text(
+                                    text = "开启",
+                                    color = palette.secondaryText,
+                                    fontSize = 9.sp,
+                                    lineHeight = 10.sp
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // 底部快捷导航条
+                // 底部等高跑道圆导航三键（56.dp 高 / 28.dp 跑道圆，严格同心于 42.dp 外框；回家/公司优先居左且主视觉更突出）
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .height(56.dp)
+                            .clip(SmoothCornerShape(28.dp, 0.6f))
+                            .background(palette.accent)
+                            .clickable { onNavAction(NavShortcut.HOME) }
+                            .padding(horizontal = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Home, "回家", tint = palette.accentOnColor, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("回家", color = palette.accentOnColor, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .height(56.dp)
+                            .clip(SmoothCornerShape(28.dp, 0.6f))
+                            .background(palette.accent.copy(alpha = 0.22f))
+                            .clickable { onNavAction(NavShortcut.COMPANY) }
+                            .padding(horizontal = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(AppIcons.Work, "公司", tint = palette.accent, modifier = Modifier.size(21.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("公司", color = palette.primaryText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
-                            .liquidGlassCard(palette = palette, cornerRadius = 16.dp)
+                            .height(56.dp)
+                            .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
                             .clickable { onNavAction(NavShortcut.SEARCH) }
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 18.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Search, "搜索", tint = palette.accent, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Filled.Search, "搜索", tint = palette.secondaryText, modifier = Modifier.size(21.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("搜索目的地", color = palette.primaryText, fontSize = 14.sp)
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .height(50.dp)
-                            .liquidGlassCard(palette = palette, cornerRadius = 16.dp)
-                            .clickable { onNavAction(NavShortcut.HOME) }
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Home, "回家", tint = palette.accent, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("回家", color = palette.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .height(50.dp)
-                            .liquidGlassCard(palette = palette, cornerRadius = 16.dp)
-                            .clickable { onNavAction(NavShortcut.COMPANY) }
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(AppIcons.Work, "公司", tint = palette.accent, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("公司", color = palette.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        Text("搜索目的地", color = palette.primaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
 
-        // 右侧 5/12：iOS 27 Now Playing（可拖拽进度条） + 快捷应用卡
-        Column(
+        // 右侧 5/12：Apple Music 风格沉浸式音乐大卡（无论昼夜始终深色专辑氛围底 + 纯白高亮歌词与控件，42.dp 同心大圆角）
+        val musicPalette = remember { liquidGlassPalette(isDark = true, frostedCards = true) }
+        Box(
             modifier = Modifier
                 .weight(0.42f)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxHeight()
+                .liquidGlassCard(palette = musicPalette, cornerRadius = 42.dp)
+                .background(Color(0xC8111827))
         ) {
+            // 若有真实专辑封面，底层叠加一层柔和的深色专辑氛围弥散光晕
+            val ambientArt = mediaState.albumArt
+            if (ambientArt != null) {
+                Image(
+                    bitmap = ambientArt.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = 0.28f,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .liquidGlassCard(palette = palette)
-                    .padding(14.dp),
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .combinedClickable(
-                            onClick = {
-                                val targetPkg = preferredMusicPackage.ifBlank { mediaState.sourcePackage }
-                                if (targetPkg.isNotEmpty()) onLaunchApp(targetPkg)
-                            },
-                            onLongClick = onLongPressMusicCard
-                        )
-                ) {
+                if (!showLyrics) {
+                    // 状态一：专辑封面模式（上方居中大正方形封面 + 中部左歌名歌手/右圆形按钮）
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(SmoothCornerShape(14.dp, 0.6f))
-                            .background(palette.innerSurface),
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        val art = mediaState.albumArt
-                        if (art != null) {
-                            Image(
-                                bitmap = art.asImageBitmap(),
-                                contentDescription = "封面",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(AppIcons.MusicNote, "音乐", tint = palette.accent, modifier = Modifier.size(24.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .aspectRatio(1f)
+                                .clip(SmoothCornerShape(22.dp, 0.6f))
+                                .background(musicPalette.innerSurface)
+                                .combinedClickable(
+                                    onClick = { showLyrics = true },
+                                    onLongClick = onLongPressMusicCard
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (ambientArt != null) {
+                                Image(
+                                    bitmap = ambientArt.asImageBitmap(),
+                                    contentDescription = "专辑封面",
+                                    contentScale = ContentScale.Crop,
+                                    filterQuality = FilterQuality.High,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(AppIcons.MusicNote, "专辑封面", tint = musicPalette.accent, modifier = Modifier.size(54.dp))
+                            }
                         }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (mediaState.hasPermission) mediaState.title else "开启媒体卡片联动",
-                            color = palette.primaryText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (mediaState.hasPermission) mediaState.artist else "授权通知使用权同步音乐/蓝牙",
-                            color = palette.secondaryText,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+
+                    // 歌名 / 歌手 + 右侧圆形快捷切换按钮
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .combinedClickable(
+                                    onClick = {
+                                        val targetPkg = preferredMusicPackage.ifBlank { mediaState.sourcePackage }
+                                        if (targetPkg.isNotEmpty()) onLaunchApp(targetPkg)
+                                    },
+                                    onLongClick = onLongPressMusicCard
+                                )
+                        ) {
+                            Text(
+                                text = if (mediaState.hasActiveSession) mediaState.title else "音乐播放卡片",
+                                color = musicPalette.primaryText,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (mediaState.hasActiveSession) mediaState.artist else "长按切换音乐应用",
+                                color = musicPalette.secondaryText,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (!mediaState.hasPermission) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(musicPalette.accent.copy(alpha = 0.22f))
+                                        .clickable(onClick = onOpenMediaPermissionGuide),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("权", color = musicPalette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+
+                        }
+                    }
+                } else {
+                    // 状态二：Apple Music 歌词模式（顶部小封面+歌名歌手+圆钮 / 中部大号左对齐粗体歌词）
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .combinedClickable(
+                                    onClick = { showLyrics = false },
+                                    onLongClick = onLongPressMusicCard
+                                )
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(SmoothCornerShape(11.dp, 0.6f))
+                                    .background(musicPalette.innerSurface),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (ambientArt != null) {
+                                    Image(
+                                        bitmap = ambientArt.asImageBitmap(),
+                                        contentDescription = "小封面",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(AppIcons.MusicNote, "封面", tint = musicPalette.accent, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (mediaState.hasActiveSession) mediaState.title else "音乐播放卡片",
+                                    color = musicPalette.primaryText,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (mediaState.hasActiveSession) mediaState.artist else "长按切换音乐应用",
+                                    color = musicPalette.secondaryText,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (!mediaState.hasPermission) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(musicPalette.accent.copy(alpha = 0.22f))
+                                        .clickable(onClick = onOpenMediaPermissionGuide),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("权", color = musicPalette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+
+                        }
+                    }
+
+                    // 左对齐大号粗体歌词流（无多余内框，视觉呼吸感拉满）
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = { showLyrics = false },
+                                onLongClick = onLongPressMusicCard
+                            )
+                            .padding(vertical = 10.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        val rawCurrent = mediaState.lyricsLine.ifBlank { mediaState.lyricsHistory.lastOrNull().orEmpty() }
+                        val splitLines = rawCurrent.split("
+").map { it.trim() }.filter { it.isNotEmpty() }
+                        val currentLyric = splitLines.firstOrNull().orEmpty()
+                        val nextLyric = splitLines.getOrNull(1).orEmpty()
+                        val prevLyric = mediaState.lyricsHistory.dropLast(1).lastOrNull()
+                            ?.substringBefore("
+")
+                            ?.trim()
+                            .orEmpty()
+                        if (currentLyric.isNotBlank()) {
+                            // 遵循《UI动效十二法则》+《UX动画设计指南》：
+                            // 逐行持久化节点平滑上移 + 第2行->第1行从大到小缩放(1.0->0.833) + 第3行->第2行从小到大放大(0.833->1.0)
+                            // 非对称标准曲线 CubicBezier(0.4, 0.0, 0.2, 1.0) · 420ms 平板节奏 · 25ms 跟随重叠交错 · 零多余弹跳
+                            val uxStandardCurve = remember { CubicBezierEasing(0.4f, 0.0f, 0.2f, 1.0f) }
+                            val lineNodes = remember { mutableStateListOf<Pair<Long, String>>() }
+                            var seqId by remember { mutableStateOf(0L) }
+                            LaunchedEffect(currentLyric, nextLyric, prevLyric) {
+                                if (lineNodes.isEmpty()) {
+                                    if (prevLyric.isNotBlank()) lineNodes.add(++seqId to prevLyric)
+                                    lineNodes.add(++seqId to currentLyric)
+                                    if (nextLyric.isNotBlank()) lineNodes.add(++seqId to nextLyric)
+                                } else {
+                                    val existingIdx = lineNodes.indexOfLast { it.second == currentLyric }
+                                    if (existingIdx < 0) {
+                                        lineNodes.add(++seqId to currentLyric)
+                                    }
+                                    if (nextLyric.isNotBlank() && lineNodes.lastOrNull()?.second != nextLyric) {
+                                        lineNodes.add(++seqId to nextLyric)
+                                    }
+                                    while (lineNodes.size > 5) lineNodes.removeAt(0)
+                                }
+                            }
+                            val activeNodeIdx = lineNodes.indexOfLast { it.second == currentLyric }.coerceAtLeast(0)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(156.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val slotHeightDp = 46f
+                                lineNodes.forEachIndexed { idx, (nodeId, text) ->
+                                    val relSlot = idx - activeNodeIdx
+                                    val staggerMs = ((relSlot + 1).coerceIn(0, 3)) * 25
+                                    val targetY = (relSlot * slotHeightDp).dp
+                                    val targetScale = when (relSlot) {
+                                        0 -> 1.0f      // 第2行当前句：24sp (1.0x)
+                                        else -> 0.833f // 第1/3行：20sp (20/24 = 0.833x)
+                                    }
+                                    val targetAlpha = when (relSlot) {
+                                        0 -> 1.0f
+                                        -1, 1 -> 0.35f
+                                        else -> 0f
+                                    }
+                                    key(nodeId) {
+                                        val animY by animateDpAsState(
+                                            targetValue = targetY,
+                                            animationSpec = tween(durationMillis = 420, delayMillis = staggerMs, easing = uxStandardCurve),
+                                            label = "lyric_y"
+                                        )
+                                        val animScale by animateFloatAsState(
+                                            targetValue = targetScale,
+                                            animationSpec = tween(durationMillis = 420, delayMillis = staggerMs, easing = uxStandardCurve),
+                                            label = "lyric_scale"
+                                        )
+                                        val animAlpha by animateFloatAsState(
+                                            targetValue = targetAlpha,
+                                            animationSpec = tween(durationMillis = 380, delayMillis = staggerMs, easing = uxStandardCurve),
+                                            label = "lyric_alpha"
+                                        )
+                                        if (animAlpha > 0.01f) {
+                                            Text(
+                                                text = text,
+                                                color = musicPalette.primaryText,
+                                                fontSize = 24.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                lineHeight = 30.sp,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .graphicsLayer {
+                                                        translationY = animY.toPx()
+                                                        scaleX = animScale
+                                                        scaleY = animScale
+                                                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                                                        alpha = animAlpha
+                                                    }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = if (mediaState.hasPermission) "等待音乐歌词推送" else "开启同步显示实时歌词",
+                                color = musicPalette.primaryText,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = if (mediaState.hasPermission) {
+                                    "请在音乐 App 设置中开启「车载/蓝牙歌词」"
+                                } else {
+                                    "点击右上角「权」查看 DiLink 3.0 一键授权命令"
+                                },
+                                color = musicPalette.secondaryText,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
                 }
 
-                if (!mediaState.hasPermission) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(SmoothCornerShape(18.dp, 0.6f))
-                            .background(palette.accent)
-                            .clickable(onClick = onRequestMediaPermission),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("去授权通知权限", color = palette.accentOnColor, fontWeight = FontWeight.SemiBold)
-                    }
-                } else {
-                    if (mediaState.durationMs > 0L) {
-                        var isDragging by remember { mutableStateOf(false) }
-                        var dragFraction by remember { mutableStateOf(0f) }
-                        val liveFraction = (mediaState.positionMs.coerceIn(0L, mediaState.durationMs).toFloat() /
-                            mediaState.durationMs.toFloat())
-                        Slider(
-                            value = if (isDragging) dragFraction else liveFraction,
-                            onValueChange = { frac ->
-                                isDragging = true
-                                dragFraction = frac
-                            },
-                            onValueChangeFinished = {
+                Spacer(Modifier.height(6.dp))
+
+                // 极简进度条 + 左已播时间 / 中品质标签 / 右剩余时间（Apple Music 风格）
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val hasDuration = mediaState.durationMs > 0L
+                    var isDragging by remember { mutableStateOf(false) }
+                    var dragFraction by remember { mutableStateOf(0f) }
+                    val liveFraction = if (hasDuration) {
+                        (mediaState.positionMs.coerceIn(0L, mediaState.durationMs).toFloat() / mediaState.durationMs.toFloat())
+                    } else 0f
+                    val displayPos = if (isDragging && hasDuration) (dragFraction * mediaState.durationMs).toLong() else mediaState.positionMs
+                    val remainMs = if (hasDuration) (mediaState.durationMs - displayPos).coerceAtLeast(0L) else 0L
+
+                    Slider(
+                        value = if (isDragging) dragFraction else liveFraction,
+                        enabled = hasDuration,
+                        onValueChange = { frac ->
+                            isDragging = true
+                            dragFraction = frac
+                        },
+                        onValueChangeFinished = {
+                            if (hasDuration) {
                                 onMediaSeek((dragFraction * mediaState.durationMs).toLong())
-                                isDragging = false
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = palette.accent,
-                                activeTrackColor = palette.accent
-                            ),
-                            modifier = Modifier.height(24.dp)
-                        )
-                    } else {
+                            }
+                            isDragging = false
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = musicPalette.primaryText,
+                            activeTrackColor = musicPalette.primaryText.copy(alpha = 0.90f),
+                            inactiveTrackColor = musicPalette.primaryText.copy(alpha = 0.22f)
+                        ),
+                        modifier = Modifier.height(22.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = if (mediaState.isPlaying) "蓝牙 / 流媒体播放中" else "已暂停",
-                            color = palette.secondaryText,
+                            text = formatDuration(displayPos),
+                            color = musicPalette.secondaryText,
+                            fontSize = 11.sp
+                        )
+
+                        Text(
+                            text = if (hasDuration) "-${formatDuration(remainMs)}" else if (mediaState.isPlaying) "播放中" else "00:00",
+                            color = musicPalette.secondaryText,
                             fontSize = 11.sp
                         )
                     }
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                Spacer(Modifier.height(6.dp))
+
+                // 无底框纯净大号播放三键（Apple Music 风格：上一曲 · 播放暂停 · 下一曲）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onMediaPrev),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(palette.innerSurface)
-                                .clickable(onClick = onMediaPrev),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(AppIcons.SkipPrevious, "上一首", tint = palette.primaryText, modifier = Modifier.size(22.dp))
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(CircleShape)
-                                .background(palette.accent)
-                                .clickable(onClick = onMediaPlayPause),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (mediaState.isPlaying) AppIcons.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = "播放暂停",
-                                tint = palette.accentOnColor,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(palette.innerSurface)
-                                .clickable(onClick = onMediaNext),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(AppIcons.SkipNext, "下一首", tint = palette.primaryText, modifier = Modifier.size(22.dp))
-                        }
+                        Icon(AppIcons.SkipPrevious, "上一首", tint = musicPalette.primaryText, modifier = Modifier.size(34.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onMediaPlayPause),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (mediaState.isPlaying) AppIcons.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = "播放暂停",
+                            tint = musicPalette.primaryText,
+                            modifier = Modifier.size(44.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onMediaNext),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(AppIcons.SkipNext, "下一首", tint = musicPalette.primaryText, modifier = Modifier.size(34.dp))
                     }
                 }
             }
-
         }
     }
+}
+
+private fun formatDuration(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    return String.format(Locale.CHINA, "%02d:%02d", min, sec)
 }
 
 @Composable
@@ -755,6 +1534,7 @@ private fun AppsGridContent(
     palette: LiquidGlassPalette,
     onToggleManage: () -> Unit,
     onOpenPhoneConfig: () -> Unit,
+    onLaunchStockLauncher: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onTogglePinned: (String) -> Unit,
     onToggleHidden: (String) -> Unit,
@@ -776,8 +1556,8 @@ private fun AppsGridContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
-            .padding(14.dp)
+            .liquidGlassCard(palette = palette, cornerRadius = 42.dp)
+            .padding(16.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -839,7 +1619,7 @@ private fun AppsGridContent(
                                     startOffset.y <= item.offset.y + item.size.height
                             }
                             val key = hit?.key as? String
-                            if (key != null && hit != null) {
+                            if (key != null && key != "__stock_launcher__" && hit != null) {
                                 draggingPkg = key
                                 pointerPos = startOffset
                                 grabOffsetInItem = Offset(
@@ -868,18 +1648,32 @@ private fun AppsGridContent(
                             }
 
                             val nowMs = System.currentTimeMillis()
-                            if (nowMs - lastSwapMs < 120L) return@detectDragGesturesAfterLongPress
+                            if (nowMs - lastSwapMs < 90L) return@detectDragGesturesAfterLongPress
 
                             val itemsInfo = gridState.layoutInfo.visibleItemsInfo
-                            val target = itemsInfo.firstOrNull { item ->
-                                if (item.key == activeKey) return@firstOrNull false
-                                val padX = item.size.width * 0.12f
-                                val padY = item.size.height * 0.12f
-                                pointerPos.x >= item.offset.x + padX &&
-                                    pointerPos.x <= item.offset.x + item.size.width - padX &&
-                                    pointerPos.y >= item.offset.y + padY &&
-                                    pointerPos.y <= item.offset.y + item.size.height - padY
-                            }
+                            val activeItem = itemsInfo.firstOrNull { it.key == activeKey }
+                            val dragW = activeItem?.size?.width?.toFloat() ?: 120f
+                            val dragH = activeItem?.size?.height?.toFloat() ?: 96f
+                            // 以被拖动图标的实时中心点计算最近格位，彻底消除两图标间隙的触发死区，拖到中间即可触发旁边图标让位动画
+                            val centerX = (pointerPos.x - grabOffsetInItem.x) + dragW * 0.5f
+                            val centerY = (pointerPos.y - grabOffsetInItem.y) + dragH * 0.5f
+                            val target = itemsInfo
+                                .filter { it.key != activeKey && it.key != "__stock_launcher__" }
+                                .map { item ->
+                                    val ix = item.offset.x + item.size.width * 0.5f
+                                    val iy = item.offset.y + item.size.height * 0.5f
+                                    val dx = centerX - ix
+                                    val dy = centerY - iy
+                                    Triple(item, dx * dx + dy * dy, item.size)
+                                }
+                                .minByOrNull { it.second }
+                                ?.takeIf { (item, _, sz) ->
+                                    val ix = item.offset.x + sz.width * 0.5f
+                                    val iy = item.offset.y + sz.height * 0.5f
+                                    kotlin.math.abs(centerX - ix) <= sz.width * 0.78f &&
+                                        kotlin.math.abs(centerY - iy) <= sz.height * 0.78f
+                                }
+                                ?.first
                             if (target != null) {
                                 val fromIdx = localApps.indexOfFirst { it.packageName == activeKey }
                                 val toIdx = localApps.indexOfFirst { it.packageName == target.key }
@@ -970,6 +1764,46 @@ private fun AppsGridContent(
                     onToggleHidden = { onToggleHidden(app.packageName) },
                     modifier = tileModifier
                 )
+            }
+            // 「返回原车桌面」作为独立 16:10 应用卡片放入全部应用网格内，点击直接返回原厂 Launcher3
+            item(key = "__stock_launcher__") {
+                Column(
+                    modifier = Modifier.clickable(onClick = onLaunchStockLauncher),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1.6f)
+                            .liquidGlassCard(palette = palette, cornerRadius = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(SmoothCornerShape(11.dp, 0.6f))
+                                .background(palette.accent.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Car,
+                                contentDescription = "返回原车桌面",
+                                tint = palette.accent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = "返回原车桌面",
+                        color = palette.primaryText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
     }
