@@ -20,18 +20,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -76,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -182,8 +177,10 @@ fun HomeScreen(
     // 审计修复：拦截返回键，绝不会在主页误触返回键退出回原厂桌面
     BackHandler(enabled = true) {
         when {
-            cardPickerType != null -> cardPickerType = null
             showPhoneConfig -> { showPhoneConfig = false; onPhoneConfigVisibilityChanged(false) }
+            showWallpaperGallery -> showWallpaperGallery = false
+            showMediaPermissionGuide -> showMediaPermissionGuide = false
+            cardPickerType != null -> cardPickerType = null
             appsManageMode -> appsManageMode = false
             pagerState.currentPage != 0 -> pagerScope.launch { pagerState.animateScrollToPage(0, animationSpec = spring(dampingRatio = 0.96f, stiffness = 240f)) }
             else -> Unit
@@ -199,12 +196,10 @@ fun HomeScreen(
     }
 
     var nowText by remember { mutableStateOf(formatTime()) }
-    var dateText by remember { mutableStateOf(formatDate()) }
     // 骁龙625省电优化：对齐整分钟刷新时钟，减少 60 倍无效重组
     LaunchedEffect(Unit) {
         while (true) {
             nowText = formatTime()
-            dateText = formatDate()
             val remainMs = 60_000L - (System.currentTimeMillis() % 60_000L)
             delay(remainMs.coerceAtLeast(1000L))
         }
@@ -277,13 +272,13 @@ fun HomeScreen(
                     flingBehavior = springFling,
                     modifier = Modifier.weight(1f)
                 ) { page ->
-                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                        .absoluteValue.coerceIn(0f, 1f)
-                    val smoothOffset = pageOffset * pageOffset * (3f - 2f * pageOffset)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
+                                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                    .absoluteValue.coerceIn(0f, 1f)
+                                val smoothOffset = pageOffset * pageOffset * (3f - 2f * pageOffset)
                                 val s = lerp(1f, 0.945f, smoothOffset)
                                 scaleX = s
                                 scaleY = s
@@ -412,7 +407,7 @@ fun HomeScreen(
                         .fillMaxHeight(0.84f)
                         .clip(SmoothCornerShape(26.dp, 0.6f))
                         .background(dialogBg)
-                        .clickable(enabled = false) {}
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                         .padding(18.dp)
                 ) {
                     Row(
@@ -501,7 +496,7 @@ fun HomeScreen(
                         .fillMaxWidth(0.58f)
                         .clip(SmoothCornerShape(26.dp, 0.6f))
                         .background(dialogBg)
-                        .clickable(enabled = false) {}
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                         .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -581,16 +576,17 @@ fun HomeScreen(
         }
 
         if (showWallpaperGallery) {
-            val wpFiles = remember(showWallpaperGallery, customWallpaper) {
+            var galleryRefreshTick by remember { mutableStateOf(0) }
+            val wpFiles = remember(showWallpaperGallery, customWallpaper, galleryRefreshTick) {
                 CustomAssetStore.listWallpapers(ctx)
             }
-            val currentActiveName = remember(showWallpaperGallery, customWallpaper) {
+            val currentActiveName = remember(showWallpaperGallery, customWallpaper, galleryRefreshTick) {
                 CustomAssetStore.getActiveWallpaperName(ctx)
             }
             var selectedName by remember(wpFiles, currentActiveName) {
                 mutableStateOf(currentActiveName ?: wpFiles.firstOrNull()?.name)
             }
-            val previewBmp = remember(selectedName, customWallpaper) {
+            val previewBmp = remember(selectedName, customWallpaper, galleryRefreshTick) {
                 selectedName?.let { CustomAssetStore.loadWallpaperByName(ctx, it, 640)?.asImageBitmap() }
             }
             val dialogBg = if (effectiveDark) Color(0xF211192A) else Color(0xF7FFFFFF)
@@ -609,7 +605,7 @@ fun HomeScreen(
                         .fillMaxHeight(0.88f)
                         .clip(SmoothCornerShape(26.dp, 0.6f))
                         .background(dialogBg)
-                        .clickable(enabled = false) {}
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -751,6 +747,7 @@ fun HomeScreen(
                                         .clickable {
                                             selectedName = file.name
                                             CustomAssetStore.setActiveWallpaperName(ctx, file.name)
+                                            galleryRefreshTick++
                                         }
                                         .padding(if (isSel) 2.5.dp else 0.dp)
                                 ) {
@@ -794,7 +791,10 @@ fun HomeScreen(
                                     .clip(SmoothCornerShape(14.dp, 0.6f))
                                     .background(palette.accent)
                                     .clickable {
-                                        selectedName?.let { CustomAssetStore.setActiveWallpaperName(ctx, it) }
+                                        selectedName?.let {
+                                            CustomAssetStore.setActiveWallpaperName(ctx, it)
+                                            galleryRefreshTick++
+                                        }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -811,7 +811,11 @@ fun HomeScreen(
                                     .clip(SmoothCornerShape(14.dp, 0.6f))
                                     .background(palette.innerSurface)
                                     .clickable {
-                                        selectedName?.let { CustomAssetStore.deleteWallpaper(ctx, it) }
+                                        selectedName?.let {
+                                            CustomAssetStore.deleteWallpaper(ctx, it)
+                                            selectedName = null
+                                            galleryRefreshTick++
+                                        }
                                     }
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center
@@ -826,6 +830,8 @@ fun HomeScreen(
                                 .background(palette.innerSurface)
                                 .clickable {
                                     CustomAssetStore.deleteWallpaper(ctx, null)
+                                    selectedName = null
+                                    galleryRefreshTick++
                                     onNextWallpaper()
                                 }
                                 .padding(horizontal = 16.dp),
@@ -918,6 +924,11 @@ private fun DashboardContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -989,15 +1000,21 @@ private fun DashboardContent(
                                     text = "快捷导航 · $activeNavLabel",
                                     color = palette.primaryText,
                                     fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (liveMapState.hasFix) "实时 GPS 定位中 · 长按切换地图" else "点击卡片打开地图 · 长按切换地图",
                                     color = palette.secondaryText,
-                                    fontSize = 11.sp
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
+                    }
+
                     }
 
                     // 右上角：与左上角导航胶囊等高的 56.dp 正圆车速表（28.dp 半径 + 14.dp 内边距 = 42.dp 严格同心）
@@ -1117,10 +1134,12 @@ private fun DashboardContent(
                 .background(Color(0xC8111827))
         ) {
             // 若有真实专辑封面，底层叠加一层柔和的深色专辑氛围弥散光晕
-            val ambientArt = mediaState.albumArt
-            if (ambientArt != null) {
+            val ambientArtBitmap = remember(mediaState.albumArt) {
+                mediaState.albumArt?.asImageBitmap()
+            }
+            if (ambientArtBitmap != null) {
                 Image(
-                    bitmap = ambientArt.asImageBitmap(),
+                    bitmap = ambientArtBitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alpha = 0.28f,
@@ -1155,9 +1174,9 @@ private fun DashboardContent(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (ambientArt != null) {
+                            if (ambientArtBitmap != null) {
                                 Image(
-                                    bitmap = ambientArt.asImageBitmap(),
+                                    bitmap = ambientArtBitmap,
                                     contentDescription = "专辑封面",
                                     contentScale = ContentScale.Crop,
                                     filterQuality = FilterQuality.High,
@@ -1243,9 +1262,9 @@ private fun DashboardContent(
                                     .background(musicPalette.innerSurface),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (ambientArt != null) {
+                                if (ambientArtBitmap != null) {
                                     Image(
-                                        bitmap = ambientArt.asImageBitmap(),
+                                        bitmap = ambientArtBitmap,
                                         contentDescription = "小封面",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -1304,13 +1323,11 @@ private fun DashboardContent(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         val rawCurrent = mediaState.lyricsLine.ifBlank { mediaState.lyricsHistory.lastOrNull().orEmpty() }
-                        val splitLines = rawCurrent.split("
-").map { it.trim() }.filter { it.isNotEmpty() }
+                        val splitLines = rawCurrent.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
                         val currentLyric = splitLines.firstOrNull().orEmpty()
                         val nextLyric = splitLines.getOrNull(1).orEmpty()
                         val prevLyric = mediaState.lyricsHistory.dropLast(1).lastOrNull()
-                            ?.substringBefore("
-")
+                            ?.substringBefore("\n")
                             ?.trim()
                             .orEmpty()
                         if (currentLyric.isNotBlank()) {
@@ -1318,9 +1335,10 @@ private fun DashboardContent(
                             // 逐行持久化节点平滑上移 + 第2行->第1行从大到小缩放(1.0->0.833) + 第3行->第2行从小到大放大(0.833->1.0)
                             // 非对称标准曲线 CubicBezier(0.4, 0.0, 0.2, 1.0) · 420ms 平板节奏 · 25ms 跟随重叠交错 · 零多余弹跳
                             val uxStandardCurve = remember { CubicBezierEasing(0.4f, 0.0f, 0.2f, 1.0f) }
-                            val lineNodes = remember { mutableStateListOf<Pair<Long, String>>() }
-                            var seqId by remember { mutableStateOf(0L) }
-                            LaunchedEffect(currentLyric, nextLyric, prevLyric) {
+                            val trackKey = "${mediaState.title}|${mediaState.artist}"
+                            val lineNodes = remember(trackKey) { mutableStateListOf<Pair<Long, String>>() }
+                            var seqId by remember(trackKey) { mutableStateOf(0L) }
+                            LaunchedEffect(trackKey, currentLyric, nextLyric, prevLyric) {
                                 if (lineNodes.isEmpty()) {
                                     if (prevLyric.isNotBlank()) lineNodes.add(++seqId to prevLyric)
                                     lineNodes.add(++seqId to currentLyric)
@@ -1545,12 +1563,17 @@ private fun AppsGridContent(
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val currentOnUpdateAppOrder by rememberUpdatedState(onUpdateAppOrder)
+    val currentOnDraggingChanged by rememberUpdatedState(onDraggingChanged)
+    val uxStandardEasing = remember { CubicBezierEasing(0.4f, 0.0f, 0.2f, 1.0f) }
+    val uxDecelEasing = remember { CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f) }
     var localApps by remember(apps) { mutableStateOf(apps) }
     var draggingPkg by remember { mutableStateOf<String?>(null) }
     var pointerPos by remember { mutableStateOf(Offset.Zero) }
     var grabOffsetInItem by remember { mutableStateOf(Offset.Zero) }
     var dragTiltDeg by remember { mutableStateOf(0f) }
     var lastSwapMs by remember { mutableStateOf(0L) }
+    var lastAutoScrollMs by remember { mutableStateOf(0L) }
 
     // 统一整块磨砂玻璃容器覆盖全部应用（外框 28dp - 内边距 14dp = 磁贴圆角 14dp 严格同心）
     Column(
@@ -1628,7 +1651,7 @@ private fun AppsGridContent(
                                 )
                                 dragTiltDeg = 0f
                                 lastSwapMs = 0L
-                                onDraggingChanged(true)
+                                currentOnDraggingChanged(true)
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
                         },
@@ -1639,15 +1662,18 @@ private fun AppsGridContent(
                             pointerPos = change.position
                             dragTiltDeg = (dragTiltDeg * 0.72f + (dragAmount.x * 0.14f).coerceIn(-2.4f, 2.4f) * 0.28f)
 
+                            val nowMs = System.currentTimeMillis()
                             val vpStart = gridState.layoutInfo.viewportStartOffset
                             val vpEnd = gridState.layoutInfo.viewportEndOffset
-                            if (pointerPos.y < vpStart + 56f) {
-                                scope.launch { gridState.animateScrollBy(-48f) }
-                            } else if (pointerPos.y > vpEnd - 56f) {
-                                scope.launch { gridState.animateScrollBy(48f) }
+                            if (nowMs - lastAutoScrollMs >= 120L) {
+                                if (pointerPos.y < vpStart + 56f) {
+                                    lastAutoScrollMs = nowMs
+                                    scope.launch { gridState.animateScrollBy(-48f) }
+                                } else if (pointerPos.y > vpEnd - 56f) {
+                                    lastAutoScrollMs = nowMs
+                                    scope.launch { gridState.animateScrollBy(48f) }
+                                }
                             }
-
-                            val nowMs = System.currentTimeMillis()
                             if (nowMs - lastSwapMs < 90L) return@detectDragGesturesAfterLongPress
 
                             val itemsInfo = gridState.layoutInfo.visibleItemsInfo
@@ -1691,16 +1717,16 @@ private fun AppsGridContent(
                             if (draggingPkg != null) {
                                 draggingPkg = null
                                 dragTiltDeg = 0f
-                                onDraggingChanged(false)
-                                onUpdateAppOrder(localApps.map { it.packageName })
+                                currentOnDraggingChanged(false)
+                                currentOnUpdateAppOrder(localApps.map { it.packageName })
                             }
                         },
                         onDragCancel = {
                             if (draggingPkg != null) {
                                 draggingPkg = null
                                 dragTiltDeg = 0f
-                                onDraggingChanged(false)
-                                onUpdateAppOrder(localApps.map { it.packageName })
+                                currentOnDraggingChanged(false)
+                                currentOnUpdateAppOrder(localApps.map { it.packageName })
                             }
                         }
                     )
@@ -1708,8 +1734,6 @@ private fun AppsGridContent(
         ) {
             items(localApps, key = { it.packageName }) { app ->
                 val isDragging = draggingPkg == app.packageName
-                val uxStandardEasing = remember { CubicBezierEasing(0.4f, 0.0f, 0.2f, 1.0f) }
-                val uxDecelEasing = remember { CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f) }
                 val dragScale by animateFloatAsState(
                     targetValue = if (isDragging) 1.07f else 1f,
                     animationSpec = tween(durationMillis = 240, easing = uxDecelEasing),
@@ -1725,13 +1749,12 @@ private fun AppsGridContent(
                     animationSpec = tween(durationMillis = 180, easing = uxStandardEasing),
                     label = "app_drag_tilt"
                 )
-                val draggedItemInfo = if (isDragging) {
-                    gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == app.packageName }
-                } else null
                 val tileModifier = if (isDragging) {
                     Modifier
                         .zIndex(10f)
                         .graphicsLayer {
+                            val draggedItemInfo = gridState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == app.packageName }
                             val baseX = draggedItemInfo?.offset?.x?.toFloat() ?: 0f
                             val baseY = draggedItemInfo?.offset?.y?.toFloat() ?: 0f
                             translationX = (pointerPos.x - grabOffsetInItem.x) - baseX
@@ -1923,4 +1946,3 @@ private fun MapSchematicCanvas(isDark: Boolean) {
 }
 
 private fun formatTime(): String = SimpleDateFormat("HH:mm", Locale.CHINA).format(Date())
-private fun formatDate(): String = SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date())
