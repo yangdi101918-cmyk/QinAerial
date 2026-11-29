@@ -29,8 +29,16 @@ data class LauncherConfig(
     val widgetOrder: List<String> = DEFAULT_WIDGET_ORDER,
     val appOrder: List<String> = emptyList(),
     val preferredNavPackage: String = "",
-    val preferredMusicPackage: String = ""
+    val preferredMusicPackage: String = "",
+    val heroMode: String = "both",
+    val heroPos: String = "top-left",
+    val heroSize: String = "md",
+    val heroColor: String = "white",
+    val bottomCards: List<String> = DEFAULT_BOTTOM_CARDS,
+    val cachedWeather: String = ""
 )
+
+val DEFAULT_BOTTOM_CARDS = listOf("stock", "nav", "media", "apps", "settings")
 
 val DEFAULT_WIDGET_ORDER = listOf("clock", "vehicle", "quick")
 
@@ -63,6 +71,12 @@ class LauncherPreferences(private val context: Context) {
         val APP_ORDER = stringPreferencesKey("app_order")
         val PREFERRED_NAV_PACKAGE = stringPreferencesKey("preferred_nav_package")
         val PREFERRED_MUSIC_PACKAGE = stringPreferencesKey("preferred_music_package")
+        val HERO_MODE = stringPreferencesKey("hero_mode")
+        val HERO_POS = stringPreferencesKey("hero_pos")
+        val HERO_SIZE = stringPreferencesKey("hero_size")
+        val HERO_COLOR = stringPreferencesKey("hero_color")
+        val BOTTOM_CARDS = stringPreferencesKey("bottom_cards")
+        val CACHED_WEATHER = stringPreferencesKey("cached_weather")
     }
 
     val configFlow: Flow<LauncherConfig> = context.dataStore.data.map { prefs ->
@@ -101,7 +115,19 @@ class LauncherPreferences(private val context: Context) {
             widgetOrder = widgetOrder,
             appOrder = appOrder,
             preferredNavPackage = prefs[Keys.PREFERRED_NAV_PACKAGE] ?: "",
-            preferredMusicPackage = prefs[Keys.PREFERRED_MUSIC_PACKAGE] ?: ""
+            preferredMusicPackage = prefs[Keys.PREFERRED_MUSIC_PACKAGE] ?: "",
+            heroMode = prefs[Keys.HERO_MODE] ?: "both",
+            heroPos = prefs[Keys.HERO_POS] ?: "top-left",
+            heroSize = prefs[Keys.HERO_SIZE] ?: "md",
+            heroColor = prefs[Keys.HERO_COLOR] ?: "white",
+            bottomCards = prefs[Keys.BOTTOM_CARDS]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.distinct()
+                ?.let { list -> if ("settings" in list) list else list + "settings" }
+                ?: DEFAULT_BOTTOM_CARDS,
+            cachedWeather = prefs[Keys.CACHED_WEATHER] ?: ""
         )
     }
 
@@ -231,5 +257,34 @@ class LauncherPreferences(private val context: Context) {
             }
             result
         }.getOrDefault(emptyMap())
+    }
+
+    suspend fun saveHeroMode(mode: String) {
+        context.dataStore.edit { it[Keys.HERO_MODE] = mode }
+    }
+
+    suspend fun saveHeroPos(pos: String) {
+        context.dataStore.edit { it[Keys.HERO_POS] = pos }
+    }
+
+    suspend fun saveHeroSize(size: String) {
+        context.dataStore.edit { it[Keys.HERO_SIZE] = size }
+    }
+
+    suspend fun saveHeroColor(color: String) {
+        context.dataStore.edit { it[Keys.HERO_COLOR] = color }
+    }
+
+    suspend fun saveBottomCards(cards: List<String>) {
+        val safe = if ("settings" in cards) cards else cards + "settings"
+        context.dataStore.edit { it[Keys.BOTTOM_CARDS] = safe.distinct().joinToString(",") }
+    }
+
+    suspend fun resetBottomCards() {
+        context.dataStore.edit { it.remove(Keys.BOTTOM_CARDS) }
+    }
+
+    suspend fun saveCachedWeather(text: String) {
+        context.dataStore.edit { it[Keys.CACHED_WEATHER] = text }
     }
 }

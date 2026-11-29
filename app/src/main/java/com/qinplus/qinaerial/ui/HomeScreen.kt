@@ -20,12 +20,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -70,7 +78,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,7 +100,14 @@ import com.qinplus.qinaerial.data.LauncherConfig
 import com.qinplus.qinaerial.data.MediaState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import com.qinplus.qinaerial.ui.theme.BackdropBlurEngine
+import com.qinplus.qinaerial.ui.theme.LiquidGlassBackdrop
+import com.qinplus.qinaerial.ui.theme.LocalLiquidGlassBackdrop
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.AnnotatedString
 import com.qinplus.qinaerial.data.CustomAssetStore
 import com.qinplus.qinaerial.data.LiveMapState
@@ -111,7 +125,11 @@ import com.qinplus.qinaerial.ui.theme.SmoothCornerShape
 import com.qinplus.qinaerial.ui.theme.adaptiveIconColorFilter
 import com.qinplus.qinaerial.ui.theme.adaptiveWallpaperColorFilter
 import com.qinplus.qinaerial.ui.theme.liquidGlassCard
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.qinplus.qinaerial.ui.theme.liquidGlassClearControl
 import com.qinplus.qinaerial.ui.theme.liquidGlassPalette
+import com.qinplus.qinaerial.ui.theme.liquidGlassPressScale
+import com.qinplus.qinaerial.ui.theme.standardContentSurface
 import com.qinplus.qinaerial.ui.theme.wallpaperBrush
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -159,6 +177,12 @@ fun HomeScreen(
     onUpdateAppOrder: (List<String>) -> Unit,
     onSelectNavApp: (String) -> Unit,
     onSelectMusicApp: (String) -> Unit,
+    onHeroModeChange: (String) -> Unit = {},
+    onHeroPosChange: (String) -> Unit = {},
+    onHeroSizeChange: (String) -> Unit = {},
+    onHeroColorChange: (String) -> Unit = {},
+    onUpdateBottomCards: (List<String>) -> Unit = {},
+    onResetBottomCards: () -> Unit = {},
     statusHint: String? = null
 ) {
     val palette = remember(effectiveDark, config.frostedGlassCards) {
@@ -177,10 +201,8 @@ fun HomeScreen(
     // 审计修复：拦截返回键，绝不会在主页误触返回键退出回原厂桌面
     BackHandler(enabled = true) {
         when {
-            showPhoneConfig -> { showPhoneConfig = false; onPhoneConfigVisibilityChanged(false) }
-            showWallpaperGallery -> showWallpaperGallery = false
-            showMediaPermissionGuide -> showMediaPermissionGuide = false
             cardPickerType != null -> cardPickerType = null
+            showPhoneConfig -> { showPhoneConfig = false; onPhoneConfigVisibilityChanged(false) }
             appsManageMode -> appsManageMode = false
             pagerState.currentPage != 0 -> pagerScope.launch { pagerState.animateScrollToPage(0, animationSpec = spring(dampingRatio = 0.96f, stiffness = 240f)) }
             else -> Unit
@@ -196,18 +218,42 @@ fun HomeScreen(
     }
 
     var nowText by remember { mutableStateOf(formatTime()) }
+    var dateText by remember { mutableStateOf(formatDate()) }
     // 骁龙625省电优化：对齐整分钟刷新时钟，减少 60 倍无效重组
     LaunchedEffect(Unit) {
         while (true) {
             nowText = formatTime()
+            dateText = formatDate()
             val remainMs = 60_000L - (System.currentTimeMillis() % 60_000L)
             delay(remainMs.coerceAtLeast(1000L))
         }
     }
 
+    var rootWidthPx by remember { mutableStateOf(1280f) }
+    var rootHeightPx by remember { mutableStateOf(720f) }
+    var blurredBackdropBmp by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(customWallpaper, config.wallpaperIndex, effectiveDark) {
+        blurredBackdropBmp = withContext(Dispatchers.Default) {
+            BackdropBlurEngine.buildBlurredBackdrop(customWallpaper, config.wallpaperIndex, effectiveDark)
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalLiquidGlassBackdrop provides LiquidGlassBackdrop(
+            blurredBitmap = blurredBackdropBmp,
+            rootWidthPx = rootWidthPx,
+            rootHeightPx = rootHeightPx
+        )
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { sz ->
+                if (sz.width > 0 && sz.height > 0) {
+                    rootWidthPx = sz.width.toFloat()
+                    rootHeightPx = sz.height.toFloat()
+                }
+            }
             .background(wallpaperBrush(config.wallpaperIndex, effectiveDark))
     ) {
         if (customWallpaper != null) {
@@ -229,37 +275,20 @@ fun HomeScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(top = 6.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxWidth()
         ) {
-            // 左侧经典 CarPlay 竖排液态玻璃 Dock
-            CarPlayDock(
-                nowText = nowText,
-                recentApps = pinnedApps.ifEmpty { visibleApps },
-                clearGlassIcons = config.clearGlassIcons,
-                isDark = effectiveDark,
-                palette = palette,
-                onLaunchApp = onLaunchApp,
-                onOpenPhoneConfig = { onPhoneConfigVisibilityChanged(true); showPhoneConfig = true },
-                onCyclePage = {
-                    pagerScope.launch { pagerState.animateScrollToPage((pagerState.currentPage + 1) % 2, animationSpec = spring(dampingRatio = 0.96f, stiffness = 240f)) }
-                }
-            )
-
-            // 右侧主内容区
+            // 全宽双页主视区（v2.44：去掉左侧 Dock，第一页为 4/5 纯净大壁纸 + 1/5 底部横向毛玻璃卡片栏）
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxHeight()
             ) {
-                // 原生阻尼弹簧物理滑页（dampingRatio=0.80 微回弹 + 纯 GPU graphicsLayer 景深缩放，骁龙625 稳60fps）
                 var isDraggingApp by remember { mutableStateOf(false) }
                 val springFling = PagerDefaults.flingBehavior(
                     state = pagerState,
@@ -267,24 +296,13 @@ fun HomeScreen(
                 )
                 HorizontalPager(
                     state = pagerState,
-                    pageSpacing = 12.dp,
+                    pageSpacing = 0.dp,
                     userScrollEnabled = !isDraggingApp,
                     flingBehavior = springFling,
                     modifier = Modifier.weight(1f)
                 ) { page ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                                    .absoluteValue.coerceIn(0f, 1f)
-                                val smoothOffset = pageOffset * pageOffset * (3f - 2f * pageOffset)
-                                val s = lerp(1f, 0.945f, smoothOffset)
-                                scaleX = s
-                                scaleY = s
-                                alpha = lerp(1f, 0.58f, smoothOffset)
-                            }
-                    ) {
+                    val pageTransitionFrac = ((pagerState.currentPage - 0) + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    Box(modifier = Modifier.fillMaxSize()) {
                     when (page) {
                         0 -> {
                             val activeNavApp = remember(apps, config.preferredNavPackage) {
@@ -294,31 +312,38 @@ fun HomeScreen(
                                     ?: apps.firstOrNull { it.packageName.contains("baidu", true) && it.packageName.contains("map", true) }
                             }
                             DashboardContent(
+                                config = config,
+                                nowText = nowText,
+                                dateText = dateText,
+                                allApps = visibleApps,
+                                pageFadeFraction = pageTransitionFrac,
                                 palette = palette,
                                 isDark = effectiveDark,
                                 clearGlassIcons = config.clearGlassIcons,
                                 mediaState = mediaState,
-                                liveMapState = liveMapState,
-                                navGuidance = navGuidance,
                                 activeNavApp = activeNavApp,
-                                onRequestLocationPermission = onRequestLocationPermission,
-                                activeNavLabel = activeNavApp?.displayLabel ?: "高德车机版",
-                                preferredMusicPackage = config.preferredMusicPackage,
                                 onNavAction = onNavAction,
                                 onLaunchPreferredNav = onLaunchPreferredNav,
                                 onLaunchApp = onLaunchApp,
+                                onLaunchStockLauncher = onLaunchStockLauncher,
+                                onOpenAllApps = {
+                                    pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = spring(dampingRatio = 0.96f, stiffness = 240f)) }
+                                },
+                                onOpenSettings = { onPhoneConfigVisibilityChanged(true); showPhoneConfig = true },
                                 onLongPressNavCard = { cardPickerShowAll = false; cardPickerType = "nav" },
                                 onLongPressMusicCard = { cardPickerShowAll = false; cardPickerType = "music" },
                                 onOpenMediaPermissionGuide = { showMediaPermissionGuide = true },
+                                onUpdateBottomCards = onUpdateBottomCards,
+                                onResetBottomCards = onResetBottomCards,
                                 onMediaPrev = onMediaPrev,
                                 onMediaPlayPause = onMediaPlayPause,
                                 onMediaNext = onMediaNext,
-                                onMediaSeek = onMediaSeek,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
 
-                        else -> AppsGridContent(
+                        else -> Box(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+                            AppsGridContent(
                             apps = if (appsManageMode) apps else visibleApps,
                             hiddenPackages = config.hiddenPackages,
                             pinnedPackages = config.pinnedPackages,
@@ -334,8 +359,12 @@ fun HomeScreen(
                             onToggleHidden = onToggleHidden,
                             onUpdateAppOrder = onUpdateAppOrder,
                             onDraggingChanged = { isDraggingApp = it },
+                            onBackHome = {
+                                pagerScope.launch { pagerState.animateScrollToPage(0, animationSpec = spring(dampingRatio = 0.96f, stiffness = 240f)) }
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
+                        }
                     }
                     }
                 }
@@ -405,9 +434,9 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth(0.46f)
                         .fillMaxHeight(0.84f)
-                        .clip(SmoothCornerShape(26.dp, 0.6f))
+                        .clip(SmoothCornerShape(36.dp, 0.6f))
                         .background(dialogBg)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .clickable(enabled = false) {}
                         .padding(18.dp)
                 ) {
                     Row(
@@ -494,9 +523,9 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth(0.58f)
-                        .clip(SmoothCornerShape(26.dp, 0.6f))
+                        .clip(SmoothCornerShape(36.dp, 0.6f))
                         .background(dialogBg)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .clickable(enabled = false) {}
                         .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -576,17 +605,16 @@ fun HomeScreen(
         }
 
         if (showWallpaperGallery) {
-            var galleryRefreshTick by remember { mutableStateOf(0) }
-            val wpFiles = remember(showWallpaperGallery, customWallpaper, galleryRefreshTick) {
+            val wpFiles = remember(showWallpaperGallery, customWallpaper) {
                 CustomAssetStore.listWallpapers(ctx)
             }
-            val currentActiveName = remember(showWallpaperGallery, customWallpaper, galleryRefreshTick) {
+            val currentActiveName = remember(showWallpaperGallery, customWallpaper) {
                 CustomAssetStore.getActiveWallpaperName(ctx)
             }
             var selectedName by remember(wpFiles, currentActiveName) {
                 mutableStateOf(currentActiveName ?: wpFiles.firstOrNull()?.name)
             }
-            val previewBmp = remember(selectedName, customWallpaper, galleryRefreshTick) {
+            val previewBmp = remember(selectedName, customWallpaper) {
                 selectedName?.let { CustomAssetStore.loadWallpaperByName(ctx, it, 640)?.asImageBitmap() }
             }
             val dialogBg = if (effectiveDark) Color(0xF211192A) else Color(0xF7FFFFFF)
@@ -603,9 +631,9 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth(0.78f)
                         .fillMaxHeight(0.88f)
-                        .clip(SmoothCornerShape(26.dp, 0.6f))
+                        .clip(SmoothCornerShape(36.dp, 0.6f))
                         .background(dialogBg)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .clickable(enabled = false) {}
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -747,7 +775,6 @@ fun HomeScreen(
                                         .clickable {
                                             selectedName = file.name
                                             CustomAssetStore.setActiveWallpaperName(ctx, file.name)
-                                            galleryRefreshTick++
                                         }
                                         .padding(if (isSel) 2.5.dp else 0.dp)
                                 ) {
@@ -791,10 +818,7 @@ fun HomeScreen(
                                     .clip(SmoothCornerShape(14.dp, 0.6f))
                                     .background(palette.accent)
                                     .clickable {
-                                        selectedName?.let {
-                                            CustomAssetStore.setActiveWallpaperName(ctx, it)
-                                            galleryRefreshTick++
-                                        }
+                                        selectedName?.let { CustomAssetStore.setActiveWallpaperName(ctx, it) }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -811,11 +835,7 @@ fun HomeScreen(
                                     .clip(SmoothCornerShape(14.dp, 0.6f))
                                     .background(palette.innerSurface)
                                     .clickable {
-                                        selectedName?.let {
-                                            CustomAssetStore.deleteWallpaper(ctx, it)
-                                            selectedName = null
-                                            galleryRefreshTick++
-                                        }
+                                        selectedName?.let { CustomAssetStore.deleteWallpaper(ctx, it) }
                                     }
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center
@@ -830,8 +850,6 @@ fun HomeScreen(
                                 .background(palette.innerSurface)
                                 .clickable {
                                     CustomAssetStore.deleteWallpaper(ctx, null)
-                                    selectedName = null
-                                    galleryRefreshTick++
                                     onNextWallpaper()
                                 }
                                 .padding(horizontal = 16.dp),
@@ -862,671 +880,662 @@ fun HomeScreen(
                 onNextBuiltinWallpaper = { showPhoneConfig = false; onPhoneConfigVisibilityChanged(false); showWallpaperGallery = true },
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onOpenHomeSettings = onOpenHomeSettings,
+                heroMode = config.heroMode,
+                heroPos = config.heroPos,
+                heroSize = config.heroSize,
+                heroColor = config.heroColor,
+                onHeroModeChange = onHeroModeChange,
+                onHeroPosChange = onHeroPosChange,
+                onHeroSizeChange = onHeroSizeChange,
+                onHeroColorChange = onHeroColorChange,
+                onResetBottomCards = onResetBottomCards,
+                onOpenMediaPermissionGuide = {
+                    showPhoneConfig = false
+                    onPhoneConfigVisibilityChanged(false)
+                    showMediaPermissionGuide = true
+                },
                 onDismiss = { showPhoneConfig = false; onPhoneConfigVisibilityChanged(false) }
             )
         }
+    }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DashboardContent(
+    config: LauncherConfig,
+    nowText: String,
+    dateText: String,
+    allApps: List<AppInfo>,
+    pageFadeFraction: Float,
     palette: LiquidGlassPalette,
     isDark: Boolean,
     clearGlassIcons: Boolean,
-    mediaState: MediaState,
-    liveMapState: LiveMapState,
-    navGuidance: NavGuidanceState,
+    mediaState: MediaPlaybackState,
     activeNavApp: AppInfo?,
-    onRequestLocationPermission: () -> Unit,
-    activeNavLabel: String,
-    preferredMusicPackage: String,
     onNavAction: (NavShortcut) -> Unit,
     onLaunchPreferredNav: () -> Unit,
     onLaunchApp: (String) -> Unit,
+    onLaunchStockLauncher: () -> Unit,
+    onOpenAllApps: () -> Unit,
+    onOpenSettings: () -> Unit,
     onLongPressNavCard: () -> Unit,
     onLongPressMusicCard: () -> Unit,
     onOpenMediaPermissionGuide: () -> Unit,
+    onUpdateBottomCards: (List<String>) -> Unit,
+    onResetBottomCards: () -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
-    onMediaSeek: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
+    var editMode by remember { mutableStateOf(false) }
+    var showAddPicker by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    val cards = remember(config.bottomCards) {
+        if ("settings" in config.bottomCards) config.bottomCards else config.bottomCards + "settings"
+    }
+
+    val barAlpha = (1f - pageFadeFraction * 2.4f).coerceIn(0f, 1f)
+
+    Column(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Bottom
     ) {
-        // 左侧 7/12：导航大卡（42.dp 同心大圆角 = 底部 28.dp 跑道圆按钮 + 14.dp 内边距，与左侧 43.dp 跑道 Dock 与右侧音乐卡完全协调）
+        // 上方 4/5：纯净无遮挡大壁纸 + 无底色纯文字时间天气模块
         Box(
             modifier = Modifier
-                .weight(0.58f)
-                .fillMaxHeight()
-                .liquidGlassCard(palette = palette, cornerRadius = 42.dp)
-                .clickable(onClick = onLaunchPreferredNav)
+                .weight(4f)
+                .fillMaxWidth()
+                .clickable(
+                    enabled = editMode,
+                    indication = null,
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                ) {
+                    editMode = false
+                    showAddPicker = false
+                }
         ) {
-            if (liveMapState.hasFix) {
-                LiveGpsMapCanvas(mapState = liveMapState, isDark = isDark)
-            } else {
-                MapSchematicCanvas(isDark = isDark)
+            val heroAlignment = when (config.heroPos) {
+                "center" -> Alignment.Center
+                "top-right" -> Alignment.TopEnd
+                else -> Alignment.TopStart
             }
+            val heroColAlign = when (config.heroPos) {
+                "center" -> Alignment.CenterHorizontally
+                "top-right" -> Alignment.End
+                else -> Alignment.Start
+            }
+            val (timeSp, subSp) = when (config.heroSize) {
+                "sm" -> 42.sp to 14.sp
+                "lg" -> 82.sp to 21.sp
+                else -> 60.sp to 17.sp
+            }
+            val heroTextColor = if (config.heroColor == "dark") Color(0xFF0F172A) else Color.White
+            val heroShadowColor = if (config.heroColor == "dark") Color(0x88FFFFFF) else Color(0x55000000)
 
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                    .align(heroAlignment)
+                    .padding(horizontal = 28.dp, vertical = 18.dp),
+                horizontalAlignment = heroColAlign
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                Text(
+                    text = nowText,
+                    color = heroTextColor,
+                    fontSize = timeSp,
+                    fontWeight = FontWeight.Bold,
+                    style = androidx.compose.ui.text.TextStyle(
+                        shadow = androidx.compose.ui.graphics.Shadow(
+                            color = heroShadowColor,
+                            offset = Offset(0f, 2f),
+                            blurRadius = 14f
+                        )
+                    )
+                )
+                val showWeather = config.heroMode != "time" && config.cachedWeather.isNotBlank()
+                val subLine = if (showWeather) "$dateText  ·  ${config.cachedWeather}" else dateText
+                Text(
+                    text = subLine,
+                    color = heroTextColor.copy(alpha = 0.92f),
+                    fontSize = subSp,
+                    fontWeight = FontWeight.Medium,
+                    style = androidx.compose.ui.text.TextStyle(
+                        shadow = androidx.compose.ui.graphics.Shadow(
+                            color = heroShadowColor,
+                            offset = Offset(0f, 1f),
+                            blurRadius = 10f
+                        )
+                    )
+                )
+            }
+
+            if (editMode) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp)
-                    ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xCC0B1324))
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .height(56.dp)
-                            .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
-                            .combinedClickable(
-                                onClick = onLaunchPreferredNav,
-                                onLongClick = onLongPressNavCard
-                            )
-                            .padding(horizontal = 16.dp)
-                    ) {
-                        if (navGuidance.isNavigating) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.accent.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = navGuidance.turnArrow,
-                                    color = palette.accent,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Column {
-                                val distTxt = AmapGuidanceBridge.formatMeters(navGuidance.segRemainMeters)
-                                val titleLine = if (distTxt.isNotBlank()) "${distTxt}后${navGuidance.turnActionText}" else navGuidance.turnActionText
-                                Text(
-                                    text = titleLine.ifBlank { "正在导航 · $activeNavLabel" },
-                                    color = palette.primaryText,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val remainTxt = buildString {
-                                    if (navGuidance.nextRoadName.isNotBlank()) append("进入${navGuidance.nextRoadName}")
-                                    if (navGuidance.routeRemainMeters > 0) {
-                                        if (isNotEmpty()) append(" · ")
-                                        append("剩 ${AmapGuidanceBridge.formatMeters(navGuidance.routeRemainMeters)}")
-                                    }
-                                    if (navGuidance.routeRemainSeconds > 0) {
-                                        if (isNotEmpty()) append(" / ")
-                                        append(AmapGuidanceBridge.formatEta(navGuidance.routeRemainSeconds))
-                                    }
-                                }.ifBlank { "高德导航联动中 · 长按切换地图" }
-                                Text(
-                                    text = remainTxt,
-                                    color = palette.secondaryText,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else {
-                            if (activeNavApp != null) {
-                                AppIconView(
-                                    app = activeNavApp,
-                                    sizeDp = 34,
-                                    clearGlassStyle = clearGlassIcons,
-                                    isDark = isDark
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "快捷导航 · $activeNavLabel",
-                                    color = palette.primaryText,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (liveMapState.hasFix) "实时 GPS 定位中 · 长按切换地图" else "点击卡片打开地图 · 长按切换地图",
-                                    color = palette.secondaryText,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    }
-
-                    // 右上角：与左上角导航胶囊等高的 56.dp 正圆车速表（28.dp 半径 + 14.dp 内边距 = 42.dp 严格同心）
-                    if (liveMapState.hasLocationPermission) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .liquidGlassCard(palette = palette, cornerRadius = 28.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = if (liveMapState.hasFix) "${liveMapState.speedKmh}" else "--",
-                                    color = palette.primaryText,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 19.sp
-                                )
-                                Text(
-                                    text = if (liveMapState.hasFix) "km/h" else "GPS",
-                                    color = palette.secondaryText,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    lineHeight = 10.sp
-                                )
-                            }
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
-                                .clickable(onClick = onRequestLocationPermission),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "定位",
-                                    color = palette.accent,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 15.sp
-                                )
-                                Text(
-                                    text = "开启",
-                                    color = palette.secondaryText,
-                                    fontSize = 9.sp,
-                                    lineHeight = 10.sp
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 底部等高跑道圆导航三键（56.dp 高 / 28.dp 跑道圆，严格同心于 42.dp 外框；回家/公司优先居左且主视觉更突出）
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .height(56.dp)
-                            .clip(SmoothCornerShape(28.dp, 0.6f))
-                            .background(palette.accent)
-                            .clickable { onNavAction(NavShortcut.HOME) }
-                            .padding(horizontal = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Home, "回家", tint = palette.accentOnColor, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("回家", color = palette.accentOnColor, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .height(56.dp)
-                            .clip(SmoothCornerShape(28.dp, 0.6f))
-                            .background(palette.accent.copy(alpha = 0.22f))
-                            .clickable { onNavAction(NavShortcut.COMPANY) }
-                            .padding(horizontal = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(AppIcons.Work, "公司", tint = palette.accent, modifier = Modifier.size(21.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("公司", color = palette.primaryText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(56.dp)
-                            .liquidGlassCard(palette = palette, cornerRadius = 28.dp)
-                            .clickable { onNavAction(NavShortcut.SEARCH) }
-                            .padding(horizontal = 18.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Search, "搜索", tint = palette.secondaryText, modifier = Modifier.size(21.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("搜索目的地", color = palette.primaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("点 ‹ › 调序 · 点 × 删除", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0x4438BDF8))
+                                .clickable { showAddPicker = !showAddPicker }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text("+ 添加卡片", color = Color(0xFFBAE6FD), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0x28FFFFFF))
+                                .clickable {
+                                    onResetBottomCards()
+                                    showAddPicker = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text("恢复默认", color = Color.White, fontSize = 12.sp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF38BDF8))
+                                .clickable { editMode = false; showAddPicker = false }
+                                .padding(horizontal = 14.dp, vertical = 5.dp)
+                        ) {
+                            Text("完成", color = Color(0xFF082F49), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (showAddPicker) {
+                        val presets = listOf(
+                            "stock" to "BYD 系统桌面",
+                            "nav" to "导航三键卡",
+                            "media" to "音乐播控卡",
+                            "clock" to "时钟日期卡",
+                            "apps" to "全部应用"
+                        ).filter { it.first !in cards }
+                        val extraApps = allApps.filter { "app:${it.packageName}" !in cards }.take(8)
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth(0.92f)
+                                .clip(SmoothCornerShape(18.dp, 0.6f))
+                                .background(Color(0xDE0B1324))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            lazyListItems(presets) { (id, label) ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0x22FFFFFF))
+                                        .clickable { onUpdateBottomCards(cards + id) }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("+ $label", color = Color.White, fontSize = 12.sp)
+                                }
+                            }
+                            lazyListItems(extraApps) { app ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0x22FFFFFF))
+                                        .clickable { onUpdateBottomCards(cards + "app:${app.packageName}") }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("+ ${app.displayLabel}", color = Color.White, fontSize = 12.sp)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // 右侧 5/12：Apple Music 风格沉浸式音乐大卡（无论昼夜始终深色专辑氛围底 + 纯白高亮歌词与控件，42.dp 同心大圆角）
-        val musicPalette = remember { liquidGlassPalette(isDark = true, frostedCards = true) }
-        Box(
+        // 底部 1/5：等高横向滑动无描边毛玻璃卡片栏（贴物理屏幕边缘滑出）
+        LazyRow(
             modifier = Modifier
-                .weight(0.42f)
-                .fillMaxHeight()
-                .liquidGlassCard(palette = musicPalette, cornerRadius = 42.dp)
-                .background(Color(0xC8111827))
+                .fillMaxWidth()
+                .height(108.dp)
+                .graphicsLayer { alpha = barAlpha },
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // 若有真实专辑封面，底层叠加一层柔和的深色专辑氛围弥散光晕
-            val ambientArtBitmap = remember(mediaState.albumArt) {
-                mediaState.albumArt?.asImageBitmap()
-            }
-            if (ambientArtBitmap != null) {
-                Image(
-                    bitmap = ambientArtBitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alpha = 0.28f,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            lazyListItems(cards, key = { it }) { cardId ->
+                val idx = cards.indexOf(cardId)
+                val canDelete = cardId != "settings"
+                val cardModifier = Modifier
+                    .fillMaxHeight()
+                    .animateItem()
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                if (!showLyrics) {
-                    // 状态一：专辑封面模式（上方居中大正方形封面 + 中部左歌名歌手/右圆形按钮）
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .aspectRatio(1f)
-                                .clip(SmoothCornerShape(22.dp, 0.6f))
-                                .background(musicPalette.innerSurface)
-                                .combinedClickable(
-                                    onClick = { showLyrics = true },
-                                    onLongClick = onLongPressMusicCard
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (ambientArtBitmap != null) {
-                                Image(
-                                    bitmap = ambientArtBitmap,
-                                    contentDescription = "专辑封面",
-                                    contentScale = ContentScale.Crop,
-                                    filterQuality = FilterQuality.High,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Icon(AppIcons.MusicNote, "专辑封面", tint = musicPalette.accent, modifier = Modifier.size(54.dp))
-                            }
-                        }
-                    }
-
-                    // 歌名 / 歌手 + 右侧圆形快捷切换按钮
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .combinedClickable(
-                                    onClick = {
-                                        val targetPkg = preferredMusicPackage.ifBlank { mediaState.sourcePackage }
-                                        if (targetPkg.isNotEmpty()) onLaunchApp(targetPkg)
-                                    },
-                                    onLongClick = onLongPressMusicCard
-                                )
-                        ) {
-                            Text(
-                                text = if (mediaState.hasActiveSession) mediaState.title else "音乐播放卡片",
-                                color = musicPalette.primaryText,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (mediaState.hasActiveSession) mediaState.artist else "长按切换音乐应用",
-                                color = musicPalette.secondaryText,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (!mediaState.hasPermission) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(musicPalette.accent.copy(alpha = 0.22f))
-                                        .clickable(onClick = onOpenMediaPermissionGuide),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("权", color = musicPalette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-
-
-                        }
-                    }
-                } else {
-                    // 状态二：Apple Music 歌词模式（顶部小封面+歌名歌手+圆钮 / 中部大号左对齐粗体歌词）
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .combinedClickable(
-                                    onClick = { showLyrics = false },
-                                    onLongClick = onLongPressMusicCard
-                                )
-                        ) {
+                Box(modifier = cardModifier) {
+                    when {
+                        cardId == "stock" -> {
                             Box(
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(SmoothCornerShape(11.dp, 0.6f))
-                                    .background(musicPalette.innerSurface),
+                                    .width(108.dp)
+                                    .fillMaxHeight()
+                                    .liquidGlassCard(palette = palette, cornerRadius = 22.dp)
+                                    .combinedClickable(
+                                        onClick = { if (!editMode) onLaunchStockLauncher() },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            editMode = true
+                                        }
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (ambientArtBitmap != null) {
-                                    Image(
-                                        bitmap = ambientArtBitmap,
-                                        contentDescription = "小封面",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "BYD",
+                                        color = palette.primaryText,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 3.sp,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                     )
-                                } else {
-                                    Icon(AppIcons.MusicNote, "封面", tint = musicPalette.accent, modifier = Modifier.size(22.dp))
+                                    Text(
+                                        text = "系统桌面",
+                                        color = palette.secondaryText,
+                                        fontSize = 12.sp,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
                                 }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (mediaState.hasActiveSession) mediaState.title else "音乐播放卡片",
-                                    color = musicPalette.primaryText,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (mediaState.hasActiveSession) mediaState.artist else "长按切换音乐应用",
-                                    color = musicPalette.secondaryText,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (!mediaState.hasPermission) {
+
+                        cardId == "nav" -> {
+                            Row(
+                                modifier = Modifier
+                                    .width(276.dp)
+                                    .fillMaxHeight()
+                                    .liquidGlassCard(palette = palette, cornerRadius = 22.dp)
+                                    .combinedClickable(
+                                        onClick = { if (!editMode) onLaunchPreferredNav() },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            editMode = true
+                                        }
+                                    )
+                                    .padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(musicPalette.accent.copy(alpha = 0.22f))
-                                        .clickable(onClick = onOpenMediaPermissionGuide),
+                                        .size(64.dp)
+                                        .clip(SmoothCornerShape(15.dp, 0.6f))
+                                        .combinedClickable(
+                                            onClick = { if (!editMode) onLaunchPreferredNav() },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                if (!editMode) onLongPressNavCard()
+                                            }
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("权", color = musicPalette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-
-
-                        }
-                    }
-
-                    // 左对齐大号粗体歌词流（无多余内框，视觉呼吸感拉满）
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { showLyrics = false },
-                                onLongClick = onLongPressMusicCard
-                            )
-                            .padding(vertical = 10.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        val rawCurrent = mediaState.lyricsLine.ifBlank { mediaState.lyricsHistory.lastOrNull().orEmpty() }
-                        val splitLines = rawCurrent.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-                        val currentLyric = splitLines.firstOrNull().orEmpty()
-                        val nextLyric = splitLines.getOrNull(1).orEmpty()
-                        val prevLyric = mediaState.lyricsHistory.dropLast(1).lastOrNull()
-                            ?.substringBefore("\n")
-                            ?.trim()
-                            .orEmpty()
-                        if (currentLyric.isNotBlank()) {
-                            // 遵循《UI动效十二法则》+《UX动画设计指南》：
-                            // 逐行持久化节点平滑上移 + 第2行->第1行从大到小缩放(1.0->0.833) + 第3行->第2行从小到大放大(0.833->1.0)
-                            // 非对称标准曲线 CubicBezier(0.4, 0.0, 0.2, 1.0) · 420ms 平板节奏 · 25ms 跟随重叠交错 · 零多余弹跳
-                            val uxStandardCurve = remember { CubicBezierEasing(0.4f, 0.0f, 0.2f, 1.0f) }
-                            val trackKey = "${mediaState.title}|${mediaState.artist}"
-                            val lineNodes = remember(trackKey) { mutableStateListOf<Pair<Long, String>>() }
-                            var seqId by remember(trackKey) { mutableStateOf(0L) }
-                            LaunchedEffect(trackKey, currentLyric, nextLyric, prevLyric) {
-                                if (lineNodes.isEmpty()) {
-                                    if (prevLyric.isNotBlank()) lineNodes.add(++seqId to prevLyric)
-                                    lineNodes.add(++seqId to currentLyric)
-                                    if (nextLyric.isNotBlank()) lineNodes.add(++seqId to nextLyric)
-                                } else {
-                                    val existingIdx = lineNodes.indexOfLast { it.second == currentLyric }
-                                    if (existingIdx < 0) {
-                                        lineNodes.add(++seqId to currentLyric)
-                                    }
-                                    if (nextLyric.isNotBlank() && lineNodes.lastOrNull()?.second != nextLyric) {
-                                        lineNodes.add(++seqId to nextLyric)
-                                    }
-                                    while (lineNodes.size > 5) lineNodes.removeAt(0)
-                                }
-                            }
-                            val activeNodeIdx = lineNodes.indexOfLast { it.second == currentLyric }.coerceAtLeast(0)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(156.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val slotHeightDp = 46f
-                                lineNodes.forEachIndexed { idx, (nodeId, text) ->
-                                    val relSlot = idx - activeNodeIdx
-                                    val staggerMs = ((relSlot + 1).coerceIn(0, 3)) * 25
-                                    val targetY = (relSlot * slotHeightDp).dp
-                                    val targetScale = when (relSlot) {
-                                        0 -> 1.0f      // 第2行当前句：24sp (1.0x)
-                                        else -> 0.833f // 第1/3行：20sp (20/24 = 0.833x)
-                                    }
-                                    val targetAlpha = when (relSlot) {
-                                        0 -> 1.0f
-                                        -1, 1 -> 0.35f
-                                        else -> 0f
-                                    }
-                                    key(nodeId) {
-                                        val animY by animateDpAsState(
-                                            targetValue = targetY,
-                                            animationSpec = tween(durationMillis = 420, delayMillis = staggerMs, easing = uxStandardCurve),
-                                            label = "lyric_y"
+                                    if (activeNavApp != null) {
+                                        AppIconView(
+                                            app = activeNavApp,
+                                            clearGlass = clearGlassIcons,
+                                            isDark = isDark,
+                                            size = 64.dp,
+                                            cornerRadius = 15.dp
                                         )
-                                        val animScale by animateFloatAsState(
-                                            targetValue = targetScale,
-                                            animationSpec = tween(durationMillis = 420, delayMillis = staggerMs, easing = uxStandardCurve),
-                                            label = "lyric_scale"
-                                        )
-                                        val animAlpha by animateFloatAsState(
-                                            targetValue = targetAlpha,
-                                            animationSpec = tween(durationMillis = 380, delayMillis = staggerMs, easing = uxStandardCurve),
-                                            label = "lyric_alpha"
-                                        )
-                                        if (animAlpha > 0.01f) {
-                                            Text(
-                                                text = text,
-                                                color = musicPalette.primaryText,
-                                                fontSize = 24.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                lineHeight = 30.sp,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .graphicsLayer {
-                                                        translationY = animY.toPx()
-                                                        scaleX = animScale
-                                                        scaleY = animScale
-                                                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                                                        alpha = animAlpha
-                                                    }
-                                            )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(palette.accent),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("导航", color = palette.accentOnColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                         }
                                     }
                                 }
+
+                                Column(
+                                    modifier = Modifier
+                                        .width(72.dp)
+                                        .fillMaxHeight()
+                                        .clickable(enabled = !editMode) { onNavAction(NavShortcut.HOME) },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.Default.Home, contentDescription = "回家", tint = palette.primaryText, modifier = Modifier.size(26.dp))
+                                    Spacer(Modifier.height(5.dp))
+                                    Text("回家", color = palette.primaryText.copy(alpha = 0.88f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                }
+
+                                Column(
+                                    modifier = Modifier
+                                        .width(72.dp)
+                                        .fillMaxHeight()
+                                        .clickable(enabled = !editMode) { onNavAction(NavShortcut.COMPANY) },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.Default.Star, contentDescription = "公司", tint = palette.primaryText, modifier = Modifier.size(26.dp))
+                                    Spacer(Modifier.height(5.dp))
+                                    Text("公司", color = palette.primaryText.copy(alpha = 0.88f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                }
                             }
-                        } else {
-                            Text(
-                                text = if (mediaState.hasPermission) "等待音乐歌词推送" else "开启同步显示实时歌词",
-                                color = musicPalette.primaryText,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = if (mediaState.hasPermission) {
-                                    "请在音乐 App 设置中开启「车载/蓝牙歌词」"
-                                } else {
-                                    "点击右上角「权」查看 DiLink 3.0 一键授权命令"
-                                },
-                                color = musicPalette.secondaryText,
-                                fontSize = 13.sp
-                            )
+                        }
+
+                        cardId == "media" -> {
+                            Row(
+                                modifier = Modifier
+                                    .width(326.dp)
+                                    .fillMaxHeight()
+                                    .liquidGlassCard(palette = palette, cornerRadius = 22.dp)
+                                    .combinedClickable(
+                                        onClick = { if (!editMode) showLyrics = !showLyrics },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            editMode = true
+                                        }
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(SmoothCornerShape(15.dp, 0.6f))
+                                        .background(Color(0x33FFFFFF))
+                                        .combinedClickable(
+                                            onClick = { if (!editMode) showLyrics = !showLyrics },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                if (!editMode) onLongPressMusicCard()
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val artBmp = mediaState.albumArt
+                                    if (artBmp != null) {
+                                        Image(
+                                            bitmap = artBmp.asImageBitmap(),
+                                            contentDescription = mediaState.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text("♪", color = palette.primaryText, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    if (!showLyrics) {
+                                        Column {
+                                            Text(
+                                                text = mediaState.title.ifBlank { "等待媒体播放" },
+                                                color = palette.primaryText,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (!mediaState.hasNotificationPermission) {
+                                                    "未授权通知 · 点设置开启 ADB"
+                                                } else {
+                                                    mediaState.artist.ifBlank { "点击播放键唤起音乐" }
+                                                },
+                                                color = palette.secondaryText,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    } else {
+                                        val activeLyric = mediaState.lyricLine.ifBlank {
+                                            if (!mediaState.hasNotificationPermission) "请在设置中复制 ADB 命令授权" else mediaState.title.ifBlank { "暂无同步歌词" }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(38.dp)
+                                                .clickable(enabled = !editMode) {
+                                                    if (!mediaState.hasNotificationPermission) onOpenMediaPermissionGuide()
+                                                    else showLyrics = false
+                                                },
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            AnimatedContent(
+                                                targetState = activeLyric,
+                                                transitionSpec = {
+                                                    (fadeIn(tween(320)) + slideInVertically(tween(360)) { it / 2 })
+                                                        .togetherWith(fadeOut(tween(260)) + slideOutVertically(tween(320)) { -it / 2 })
+                                                },
+                                                label = "singleLineLyric"
+                                            ) { line ->
+                                                Text(
+                                                    text = line,
+                                                    color = palette.primaryText,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "⏮",
+                                            color = palette.primaryText,
+                                            fontSize = 20.sp,
+                                            modifier = Modifier
+                                                .clickable(enabled = !editMode, onClick = onMediaPrev)
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                        Text(
+                                            text = if (mediaState.isPlaying) "⏸" else "▶",
+                                            color = palette.primaryText,
+                                            fontSize = 22.sp,
+                                            modifier = Modifier
+                                                .clickable(enabled = !editMode, onClick = onMediaPlayPause)
+                                                .padding(horizontal = 10.dp, vertical = 2.dp)
+                                        )
+                                        Text(
+                                            text = "⏭",
+                                            color = palette.primaryText,
+                                            fontSize = 20.sp,
+                                            modifier = Modifier
+                                                .clickable(enabled = !editMode, onClick = onMediaNext)
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        cardId == "clock" -> {
+                            Row(
+                                modifier = Modifier
+                                    .width(184.dp)
+                                    .fillMaxHeight()
+                                    .liquidGlassCard(palette = palette, cornerRadius = 22.dp)
+                                    .combinedClickable(
+                                        onClick = { if (!editMode) onOpenSettings() },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            editMode = true
+                                        }
+                                    )
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(nowText, color = palette.primaryText, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                                Text(dateText, color = palette.secondaryText, fontSize = 12.sp, maxLines = 2)
+                            }
+                        }
+
+                        cardId == "apps" -> {
+                            Box(
+                                modifier = Modifier
+                                    .width(108.dp)
+                                    .fillMaxHeight()
+                                    .liquidGlassCard(palette = palette, cornerRadius = 22.dp)
+                                    .combinedClickable(
+                                        onClick = { if (!editMode) onOpenAllApps() },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            editMode = true
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(":::", color = palette.primaryText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                    Text("全部应用", color = palette.secondaryText, fontSize = 12.sp)
+                                }
+                            }
+                        }
+
+                        cardId == "settings" -> {
+                            Box(
+                                modifier = Modifier
+                                    .width(108.dp)
+                                    .fillMaxHeight()
+                                    .liquidGlassCard(palette = palette, cornerRadius = 22.dp)
+                                    .combinedClickable(
+                                        onClick = { if (!editMode) onOpenSettings() },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            editMode = true
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("⚙", color = palette.primaryText, fontSize = 24.sp)
+                                    Text("设置", color = palette.secondaryText, fontSize = 12.sp)
+                                }
+                            }
+                        }
+
+                        cardId.startsWith("app:") -> {
+                            val pkg = cardId.removePrefix("app:")
+                            val app = allApps.firstOrNull { it.packageName == pkg }
+                            if (app != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(108.dp)
+                                        .clip(SmoothCornerShape(22.dp, 0.6f))
+                                        .combinedClickable(
+                                            onClick = { if (!editMode) onLaunchApp(app.packageName) },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                editMode = true
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AppIconView(
+                                        app = app,
+                                        clearGlass = clearGlassIcons,
+                                        isDark = isDark,
+                                        size = 108.dp,
+                                        cornerRadius = 22.dp
+                                    )
+                                }
+                            }
                         }
                     }
-                }
 
-                Spacer(Modifier.height(6.dp))
+                    if (editMode && canDelete) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(36.dp)
+                                .clickable {
+                                    onUpdateBottomCards(cards.filterNot { it == cardId })
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("✕", color = palette.primaryText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
 
-                // 极简进度条 + 左已播时间 / 中品质标签 / 右剩余时间（Apple Music 风格）
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    val hasDuration = mediaState.durationMs > 0L
-                    var isDragging by remember { mutableStateOf(false) }
-                    var dragFraction by remember { mutableStateOf(0f) }
-                    val liveFraction = if (hasDuration) {
-                        (mediaState.positionMs.coerceIn(0L, mediaState.durationMs).toFloat() / mediaState.durationMs.toFloat())
-                    } else 0f
-                    val displayPos = if (isDragging && hasDuration) (dragFraction * mediaState.durationMs).toLong() else mediaState.positionMs
-                    val remainMs = if (hasDuration) (mediaState.durationMs - displayPos).coerceAtLeast(0L) else 0L
-
-                    Slider(
-                        value = if (isDragging) dragFraction else liveFraction,
-                        enabled = hasDuration,
-                        onValueChange = { frac ->
-                            isDragging = true
-                            dragFraction = frac
-                        },
-                        onValueChangeFinished = {
-                            if (hasDuration) {
-                                onMediaSeek((dragFraction * mediaState.durationMs).toLong())
+                    if (editMode) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (idx > 0) {
+                                Text(
+                                    text = "‹",
+                                    color = palette.primaryText,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clickable {
+                                            val m = cards.toMutableList()
+                                            val item = m.removeAt(idx)
+                                            m.add(idx - 1, item)
+                                            onUpdateBottomCards(m)
+                                        }
+                                        .padding(horizontal = 8.dp)
+                                )
                             }
-                            isDragging = false
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = musicPalette.primaryText,
-                            activeTrackColor = musicPalette.primaryText.copy(alpha = 0.90f),
-                            inactiveTrackColor = musicPalette.primaryText.copy(alpha = 0.22f)
-                        ),
-                        modifier = Modifier.height(22.dp)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = formatDuration(displayPos),
-                            color = musicPalette.secondaryText,
-                            fontSize = 11.sp
-                        )
-
-                        Text(
-                            text = if (hasDuration) "-${formatDuration(remainMs)}" else if (mediaState.isPlaying) "播放中" else "00:00",
-                            color = musicPalette.secondaryText,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(6.dp))
-
-                // 无底框纯净大号播放三键（Apple Music 风格：上一曲 · 播放暂停 · 下一曲）
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onMediaPrev),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(AppIcons.SkipPrevious, "上一首", tint = musicPalette.primaryText, modifier = Modifier.size(34.dp))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onMediaPlayPause),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (mediaState.isPlaying) AppIcons.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = "播放暂停",
-                            tint = musicPalette.primaryText,
-                            modifier = Modifier.size(44.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onMediaNext),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(AppIcons.SkipNext, "下一首", tint = musicPalette.primaryText, modifier = Modifier.size(34.dp))
+                            if (idx < cards.lastIndex) {
+                                Text(
+                                    text = "›",
+                                    color = palette.primaryText,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clickable {
+                                            val m = cards.toMutableList()
+                                            val item = m.removeAt(idx)
+                                            m.add(idx + 1, item)
+                                            onUpdateBottomCards(m)
+                                        }
+                                        .padding(horizontal = 8.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1558,28 +1567,24 @@ private fun AppsGridContent(
     onToggleHidden: (String) -> Unit,
     onUpdateAppOrder: (List<String>) -> Unit,
     onDraggingChanged: (Boolean) -> Unit,
+    onBackHome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val currentOnUpdateAppOrder by rememberUpdatedState(onUpdateAppOrder)
-    val currentOnDraggingChanged by rememberUpdatedState(onDraggingChanged)
-    val uxStandardEasing = remember { CubicBezierEasing(0.4f, 0.0f, 0.2f, 1.0f) }
-    val uxDecelEasing = remember { CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f) }
     var localApps by remember(apps) { mutableStateOf(apps) }
     var draggingPkg by remember { mutableStateOf<String?>(null) }
     var pointerPos by remember { mutableStateOf(Offset.Zero) }
     var grabOffsetInItem by remember { mutableStateOf(Offset.Zero) }
     var dragTiltDeg by remember { mutableStateOf(0f) }
     var lastSwapMs by remember { mutableStateOf(0L) }
-    var lastAutoScrollMs by remember { mutableStateOf(0L) }
 
     // 统一整块磨砂玻璃容器覆盖全部应用（外框 28dp - 内边距 14dp = 磁贴圆角 14dp 严格同心）
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassCard(palette = palette, cornerRadius = 42.dp)
+            .standardContentSurface(palette = palette, cornerRadius = 42.dp)
             .padding(16.dp)
     ) {
         Row(
@@ -1587,19 +1592,33 @@ private fun AppsGridContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = if (manageMode) "管理模式（点磁贴置顶，点右上角隐藏）" else "全部应用（上下滚动 · 长按拖动排序）",
-                color = palette.primaryText,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(SmoothCornerShape(20.dp, 0.6f))
+                        .background(palette.innerSurface)
+                        .clickable(onClick = onBackHome)
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text("← 返回主页", color = palette.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    text = if (manageMode) "管理模式（点磁贴置顶，点右上角隐藏）" else "全部应用 · 长按拖动排序",
+                    color = palette.primaryText,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     modifier = Modifier
-                        .clip(SmoothCornerShape(12.dp, 0.6f))
+                        .clip(SmoothCornerShape(20.dp, 0.6f))
                         .background(if (manageMode) palette.accent else palette.innerSurface)
                         .clickable(onClick = onToggleManage)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
                     Text(
                         text = if (manageMode) "完成" else "置顶 / 隐藏",
@@ -1610,19 +1629,20 @@ private fun AppsGridContent(
                 }
                 Box(
                     modifier = Modifier
-                        .clip(SmoothCornerShape(12.dp, 0.6f))
+                        .clip(SmoothCornerShape(20.dp, 0.6f))
                         .background(palette.innerSurface)
                         .clickable(onClick = onOpenPhoneConfig)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
                     Text("手机扫码换图标", color = palette.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
-        // 6 列精致 16:10 宽磁贴：超出一屏自动上下流畅滚动，长按任意图标支持物理弹簧拖动排序
+        // 6 列精致 16:10 宽磁贴 + Apple 滚动边缘柔雾过渡（Scroll Edge Effect，防止滚动内容与顶部胶囊硬切）
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(6),
             state = gridState,
@@ -1631,7 +1651,7 @@ private fun AppsGridContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
-                .weight(1f)
+                .fillMaxSize()
                 .pointerInput(Unit) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { startOffset ->
@@ -1651,7 +1671,7 @@ private fun AppsGridContent(
                                 )
                                 dragTiltDeg = 0f
                                 lastSwapMs = 0L
-                                currentOnDraggingChanged(true)
+                                onDraggingChanged(true)
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
                         },
@@ -1662,18 +1682,15 @@ private fun AppsGridContent(
                             pointerPos = change.position
                             dragTiltDeg = (dragTiltDeg * 0.72f + (dragAmount.x * 0.14f).coerceIn(-2.4f, 2.4f) * 0.28f)
 
-                            val nowMs = System.currentTimeMillis()
                             val vpStart = gridState.layoutInfo.viewportStartOffset
                             val vpEnd = gridState.layoutInfo.viewportEndOffset
-                            if (nowMs - lastAutoScrollMs >= 120L) {
-                                if (pointerPos.y < vpStart + 56f) {
-                                    lastAutoScrollMs = nowMs
-                                    scope.launch { gridState.animateScrollBy(-48f) }
-                                } else if (pointerPos.y > vpEnd - 56f) {
-                                    lastAutoScrollMs = nowMs
-                                    scope.launch { gridState.animateScrollBy(48f) }
-                                }
+                            if (pointerPos.y < vpStart + 56f) {
+                                scope.launch { gridState.animateScrollBy(-48f) }
+                            } else if (pointerPos.y > vpEnd - 56f) {
+                                scope.launch { gridState.animateScrollBy(48f) }
                             }
+
+                            val nowMs = System.currentTimeMillis()
                             if (nowMs - lastSwapMs < 90L) return@detectDragGesturesAfterLongPress
 
                             val itemsInfo = gridState.layoutInfo.visibleItemsInfo
@@ -1717,16 +1734,16 @@ private fun AppsGridContent(
                             if (draggingPkg != null) {
                                 draggingPkg = null
                                 dragTiltDeg = 0f
-                                currentOnDraggingChanged(false)
-                                currentOnUpdateAppOrder(localApps.map { it.packageName })
+                                onDraggingChanged(false)
+                                onUpdateAppOrder(localApps.map { it.packageName })
                             }
                         },
                         onDragCancel = {
                             if (draggingPkg != null) {
                                 draggingPkg = null
                                 dragTiltDeg = 0f
-                                currentOnDraggingChanged(false)
-                                currentOnUpdateAppOrder(localApps.map { it.packageName })
+                                onDraggingChanged(false)
+                                onUpdateAppOrder(localApps.map { it.packageName })
                             }
                         }
                     )
@@ -1734,6 +1751,8 @@ private fun AppsGridContent(
         ) {
             items(localApps, key = { it.packageName }) { app ->
                 val isDragging = draggingPkg == app.packageName
+                val uxStandardEasing = remember { CubicBezierEasing(0.4f, 0.0f, 0.2f, 1.0f) }
+                val uxDecelEasing = remember { CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f) }
                 val dragScale by animateFloatAsState(
                     targetValue = if (isDragging) 1.07f else 1f,
                     animationSpec = tween(durationMillis = 240, easing = uxDecelEasing),
@@ -1749,12 +1768,13 @@ private fun AppsGridContent(
                     animationSpec = tween(durationMillis = 180, easing = uxStandardEasing),
                     label = "app_drag_tilt"
                 )
+                val draggedItemInfo = if (isDragging) {
+                    gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == app.packageName }
+                } else null
                 val tileModifier = if (isDragging) {
                     Modifier
                         .zIndex(10f)
                         .graphicsLayer {
-                            val draggedItemInfo = gridState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.key == app.packageName }
                             val baseX = draggedItemInfo?.offset?.x?.toFloat() ?: 0f
                             val baseY = draggedItemInfo?.offset?.y?.toFloat() ?: 0f
                             translationX = (pointerPos.x - grabOffsetInItem.x) - baseX
@@ -1798,7 +1818,8 @@ private fun AppsGridContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1.6f)
-                            .liquidGlassCard(palette = palette, cornerRadius = 14.dp),
+                            .clip(SmoothCornerShape(16.dp, 0.6f))
+                            .background(palette.innerSurface),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -1829,6 +1850,19 @@ private fun AppsGridContent(
                 }
             }
         }
+        // Apple HIG Scroll Edge Effect：顶部 14dp 柔和渐隐边缘，确保应用滚动至顶栏下方时视觉自然过渡
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        colors = listOf(palette.contentSurface, Color.Transparent)
+                    )
+                )
+        )
+        }
     }
 }
 
@@ -1855,7 +1889,8 @@ private fun AppleTvAppTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.6f)
-                .liquidGlassCard(palette = palette, cornerRadius = 14.dp),
+                .clip(SmoothCornerShape(16.dp, 0.6f))
+                .background(palette.innerSurface),
             contentAlignment = Alignment.Center
         ) {
             val customBmp = remember(app.customIconBitmap) { app.customIconBitmap?.asImageBitmap() }
@@ -1946,3 +1981,4 @@ private fun MapSchematicCanvas(isDark: Boolean) {
 }
 
 private fun formatTime(): String = SimpleDateFormat("HH:mm", Locale.CHINA).format(Date())
+private fun formatDate(): String = SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date())

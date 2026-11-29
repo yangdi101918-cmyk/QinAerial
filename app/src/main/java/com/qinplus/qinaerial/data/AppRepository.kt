@@ -265,27 +265,61 @@ object AppRepository {
             addCategory(Intent.CATEGORY_HOME)
         }
         val candidates = pm.queryIntentActivities(homeIntent, PackageManager.MATCH_ALL)
-            .filter { it.activityInfo?.packageName != null && it.activityInfo.packageName != context.packageName }
+            .filter { info ->
+                val ai = info.activityInfo ?: return@filter false
+                val pkg = ai.packageName?.lowercase().orEmpty()
+                val cls = ai.name?.lowercase().orEmpty()
+                ai.exported &&
+                    pkg.isNotBlank() &&
+                    pkg != context.packageName.lowercase() &&
+                    !pkg.contains("settings") &&
+                    !cls.contains("fallbackhome") &&
+                    !pkg.contains("setupwizard")
+            }
 
         // 优先匹配原厂 Launcher3 / BYD 原车桌面
         val stock = candidates.firstOrNull { info ->
             val pkg = info.activityInfo.packageName.lowercase()
-            pkg.contains("launcher3") || pkg.contains("byd") || pkg.contains("launcher")
+            pkg == "com.android.launcher3" || pkg.contains("byd") || pkg.contains("launcher3")
+        } ?: candidates.firstOrNull { info ->
+            info.activityInfo.packageName.lowercase().contains("launcher")
         } ?: candidates.firstOrNull()
 
         if (stock != null) {
-            val comp = ComponentName(stock.activityInfo.packageName, stock.activityInfo.name)
-            val direct = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_HOME)
+            val stockPkg = stock.activityInfo.packageName
+            val comp = ComponentName(stockPkg, stock.activityInfo.name)
+
+            // 关键修复（Android 10 / DiLink 3.0）：
+            // 当本应用已设为默认主屏幕时，携带 CATEGORY_HOME 会被系统 ActivityTaskManager 拦截回默认桌面。
+            // 去掉 CATEGORY_HOME，直接以显式 ComponentName 作为普通前台页面拉起原车 Launcher3！
+            val directNoHomeCat = Intent(Intent.ACTION_MAIN).apply {
                 component = comp
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                        Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
             }
-            val ok = runCatching {
-                context.startActivity(direct)
+            val ok1 = runCatching {
+                context.startActivity(directNoHomeCat)
                 true
             }.getOrDefault(false)
-            if (ok) return
+            if (ok1) return
+
+            // 回退 2：尝试通过包名默认启动 Intent 拉起
+            val launchIntent = pm.getLaunchIntentForPackage(stockPkg)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
+            if (launchIntent != null) {
+                val ok2 = runCatching {
+                    context.startActivity(launchIntent)
+                    true
+                }.getOrDefault(false)
+                if (ok2) return
+            }
         }
+        // 回退 3：若车机 ROM 严格禁止非默认桌面拉起 Launcher3，则跳转系统默认主屏幕切换页
         openHomeSettings(context)
     }
 

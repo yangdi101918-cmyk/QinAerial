@@ -128,6 +128,12 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
+                val realWeather = com.qinplus.qinaerial.data.WeatherRepository.fetchCurrentWeather(this@MainActivity)
+                if (!realWeather.isNullOrBlank()) {
+                    preferences.saveCachedWeather(realWeather)
+                }
+            }
+            LaunchedEffect(Unit) {
                 MediaStateHolder.updatePermission(
                     MediaStateHolder.isNotificationListenerEnabled(this@MainActivity)
                 )
@@ -235,6 +241,12 @@ class MainActivity : ComponentActivity() {
                 onUpdateAppOrder = { scope.launch { preferences.saveAppOrder(it) } },
                 onSelectNavApp = { scope.launch { preferences.savePreferredNavPackage(it) } },
                 onSelectMusicApp = { scope.launch { preferences.savePreferredMusicPackage(it) } },
+                onHeroModeChange = { scope.launch { preferences.saveHeroMode(it) } },
+                onHeroPosChange = { scope.launch { preferences.saveHeroPos(it) } },
+                onHeroSizeChange = { scope.launch { preferences.saveHeroSize(it) } },
+                onHeroColorChange = { scope.launch { preferences.saveHeroColor(it) } },
+                onUpdateBottomCards = { scope.launch { preferences.saveBottomCards(it) } },
+                onResetBottomCards = { scope.launch { preferences.resetBottomCards() } },
                 statusHint = statusHint
             )
         }
