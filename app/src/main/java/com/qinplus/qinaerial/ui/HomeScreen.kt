@@ -912,7 +912,7 @@ private fun DashboardContent(
     palette: LiquidGlassPalette,
     isDark: Boolean,
     clearGlassIcons: Boolean,
-    mediaState: MediaPlaybackState,
+    mediaState: MediaState,
     activeNavApp: AppInfo?,
     onNavAction: (NavShortcut) -> Unit,
     onLaunchPreferredNav: () -> Unit,
@@ -1196,10 +1196,9 @@ private fun DashboardContent(
                                     if (activeNavApp != null) {
                                         AppIconView(
                                             app = activeNavApp,
-                                            clearGlass = clearGlassIcons,
-                                            isDark = isDark,
-                                            size = 64.dp,
-                                            cornerRadius = 15.dp
+                                            sizeDp = 64,
+                                            clearGlassStyle = clearGlassIcons,
+                                            isDark = isDark
                                         )
                                     } else {
                                         Box(
@@ -1302,7 +1301,7 @@ private fun DashboardContent(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = if (!mediaState.hasNotificationPermission) {
+                                                text = if (!mediaState.hasPermission) {
                                                     "未授权通知 · 点设置开启 ADB"
                                                 } else {
                                                     mediaState.artist.ifBlank { "点击播放键唤起音乐" }
@@ -1314,15 +1313,15 @@ private fun DashboardContent(
                                             )
                                         }
                                     } else {
-                                        val activeLyric = mediaState.lyricLine.ifBlank {
-                                            if (!mediaState.hasNotificationPermission) "请在设置中复制 ADB 命令授权" else mediaState.title.ifBlank { "暂无同步歌词" }
+                                        val activeLyric = mediaState.lyricsLine.ifBlank {
+                                            if (!mediaState.hasPermission) "请在设置中复制 ADB 命令授权" else mediaState.title.ifBlank { "暂无同步歌词" }
                                         }
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(38.dp)
                                                 .clickable(enabled = !editMode) {
-                                                    if (!mediaState.hasNotificationPermission) onOpenMediaPermissionGuide()
+                                                    if (!mediaState.hasPermission) onOpenMediaPermissionGuide()
                                                     else showLyrics = false
                                                 },
                                             contentAlignment = Alignment.CenterStart
@@ -1472,10 +1471,9 @@ private fun DashboardContent(
                                 ) {
                                     AppIconView(
                                         app = app,
-                                        clearGlass = clearGlassIcons,
-                                        isDark = isDark,
-                                        size = 108.dp,
-                                        cornerRadius = 22.dp
+                                        sizeDp = 108,
+                                        clearGlassStyle = clearGlassIcons,
+                                        isDark = isDark
                                     )
                                 }
                             }
