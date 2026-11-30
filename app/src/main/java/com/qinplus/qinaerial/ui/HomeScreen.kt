@@ -1,5 +1,5 @@
 package com.qinplus.qinaerial.ui
-
+import androidx.compose.ui.geometry.Offset
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
