@@ -48,30 +48,6 @@ data class BydVehicleState(
     val isHevMode: Boolean? = null
 )
 
-enum class CarPlayPage {
-    DASHBOARD,
-    APPS
-}
-
-data class LiveMapState(
-    val hasLocationPermission: Boolean = false,
-    val hasFix: Boolean = false,
-    val latWgs84: Double = 0.0,
-    val lonWgs84: Double = 0.0,
-    val speedKmh: Int = 0,
-    val bearingDeg: Float = 0f
-)
-
-data class NavGuidanceState(
-    val isNavigating: Boolean = false,
-    val turnArrow: String = "↑",
-    val turnActionText: String = "",
-    val nextRoadName: String = "",
-    val currentRoadName: String = "",
-    val segRemainMeters: Int = 0,
-    val routeRemainMeters: Int = 0,
-    val routeRemainSeconds: Int = 0
-)
 
 enum class NavShortcut {
     HOME,

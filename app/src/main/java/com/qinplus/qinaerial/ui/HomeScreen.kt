@@ -2,7 +2,6 @@ package com.qinplus.qinaerial.ui
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -22,16 +21,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -44,10 +39,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.util.lerp
-import kotlin.math.absoluteValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.aspectRatio
@@ -66,12 +58,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,7 +71,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
@@ -99,7 +86,6 @@ import com.qinplus.qinaerial.data.BydVehicleState
 import com.qinplus.qinaerial.data.LauncherConfig
 import com.qinplus.qinaerial.data.MediaState
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -110,14 +96,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.AnnotatedString
 import com.qinplus.qinaerial.data.CustomAssetStore
-import com.qinplus.qinaerial.data.LiveMapState
-import com.qinplus.qinaerial.data.NavGuidanceState
 import com.qinplus.qinaerial.data.NavShortcut
-import com.qinplus.qinaerial.map.AmapGuidanceBridge
-import com.qinplus.qinaerial.map.LiveGpsMapCanvas
 import com.qinplus.qinaerial.media.MediaStateHolder
 import com.qinplus.qinaerial.ui.components.AppIconView
-import com.qinplus.qinaerial.ui.components.CarPlayDock
 import com.qinplus.qinaerial.ui.components.PhoneConfigDialog
 import com.qinplus.qinaerial.ui.theme.AppIcons
 import com.qinplus.qinaerial.ui.theme.LiquidGlassPalette
@@ -126,9 +107,7 @@ import com.qinplus.qinaerial.ui.theme.adaptiveIconColorFilter
 import com.qinplus.qinaerial.ui.theme.adaptiveWallpaperColorFilter
 import com.qinplus.qinaerial.ui.theme.liquidGlassCard
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.qinplus.qinaerial.ui.theme.liquidGlassClearControl
 import com.qinplus.qinaerial.ui.theme.liquidGlassPalette
-import com.qinplus.qinaerial.ui.theme.liquidGlassPressScale
 import com.qinplus.qinaerial.ui.theme.standardContentSurface
 import com.qinplus.qinaerial.ui.theme.wallpaperBrush
 import kotlinx.coroutines.delay
@@ -143,8 +122,6 @@ fun HomeScreen(
     customWallpaper: Bitmap?,
     apps: List<AppInfo>,
     mediaState: MediaState,
-    liveMapState: LiveMapState,
-    navGuidance: NavGuidanceState,
     vehicleState: BydVehicleState,
     serverUrl: String,
     onNavAction: (NavShortcut) -> Unit,
@@ -154,7 +131,6 @@ fun HomeScreen(
     onOpenHomeSettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onRequestMediaPermission: () -> Unit,
-    onRequestLocationPermission: () -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
@@ -1541,13 +1517,6 @@ private fun DashboardContent(
     }
 }
 
-private fun formatDuration(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val min = totalSec / 60L
-    val sec = totalSec % 60L
-    return String.format(Locale.CHINA, "%02d:%02d", min, sec)
-}
-
 @Composable
 private fun AppsGridContent(
     apps: List<AppInfo>,
@@ -1849,17 +1818,7 @@ private fun AppsGridContent(
             }
         }
         // Apple HIG Scroll Edge Effect：顶部 14dp 柔和渐隐边缘，确保应用滚动至顶栏下方时视觉自然过渡
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(14.dp)
-                .align(Alignment.TopCenter)
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        colors = listOf(palette.contentSurface, Color.Transparent)
-                    )
-                )
-        )
+
         }
     }
 }
@@ -1943,37 +1902,6 @@ private fun AppleTvAppTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-private fun MapSchematicCanvas(isDark: Boolean) {
-    val gridColor = if (isDark) Color(0x2238BDF8) else Color(0x330284C7)
-    val roadColor = if (isDark) Color(0x7738BDF8) else Color(0x880284C7)
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val step = 56f
-        var x = 0f
-        while (x < size.width) {
-            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.2f)
-            x += step
-        }
-        var y = 0f
-        while (y < size.height) {
-            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.2f)
-            y += step
-        }
-        drawLine(
-            color = roadColor,
-            start = Offset(size.width * 0.2f, size.height),
-            end = Offset(size.width * 0.72f, 0f),
-            strokeWidth = 9f
-        )
-        drawLine(
-            color = gridColor,
-            start = Offset(0f, size.height * 0.52f),
-            end = Offset(size.width, size.height * 0.36f),
-            strokeWidth = 5f
         )
     }
 }

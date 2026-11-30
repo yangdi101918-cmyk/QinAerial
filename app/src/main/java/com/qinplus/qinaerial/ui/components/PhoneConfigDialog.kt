@@ -73,17 +73,15 @@ fun PhoneConfigDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xAA000000))
+            .background(if (isDarkMode) Color(0x3D080E1C) else Color(0x220F172A))
             .clickable(onClick = onDismiss)
-            .padding(24.dp),
+            .padding(22.dp),
         contentAlignment = Alignment.Center
     ) {
-        val dialogBg = if (isDarkMode) Color(0xEE141E33) else Color(0xF6F8FAFC)
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.86f)
-                .clip(SmoothCornerShape(36.dp, 0.6f))
-                .background(dialogBg)
+                .fillMaxWidth(0.88f)
+                .liquidGlassCard(palette = palette, cornerRadius = 32.dp)
                 .clickable(enabled = false) {}
                 .padding(horizontal = 22.dp, vertical = 18.dp)
         ) {
@@ -92,19 +90,12 @@ fun PhoneConfigDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "基础设置（外观 · 守护 · 扫码配置）",
-                        color = palette.primaryText,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "手机连车机热点扫码即可换图标、改名与传壁纸（昼夜自动调色）",
-                        color = palette.secondaryText,
-                        fontSize = 13.sp
-                    )
-                }
+                Text(
+                    text = "基础设置",
+                    color = palette.primaryText,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
                 Box(
                     modifier = Modifier
                         .size(40.dp)

@@ -7,7 +7,6 @@ import android.content.ComponentName
 import android.content.IntentFilter
 import android.service.notification.NotificationListenerService
 import android.os.Bundle
-import android.widget.Toast
 import android.Manifest
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,8 +29,6 @@ import com.qinplus.qinaerial.data.CustomAssetStore
 import com.qinplus.qinaerial.data.LauncherConfig
 import com.qinplus.qinaerial.data.LauncherPreferences
 import com.qinplus.qinaerial.guard.HomeGuardState
-import com.qinplus.qinaerial.map.AmapGuidanceBridge
-import com.qinplus.qinaerial.map.LiveGpsTracker
 import com.qinplus.qinaerial.media.MediaBridgeService
 import com.qinplus.qinaerial.media.MediaStateHolder
 import com.qinplus.qinaerial.server.PhoneConfigServer
@@ -60,7 +57,6 @@ class MainActivity : ComponentActivity() {
     private val locationPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        LiveGpsTracker.start(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,10 +71,6 @@ class MainActivity : ComponentActivity() {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(this, packageReceiver, pkgFilter, ContextCompat.RECEIVER_EXPORTED)
-        AmapGuidanceBridge.register(this)
-        if (LiveGpsTracker.hasPermission(this)) {
-            LiveGpsTracker.start(this)
-        }
 
         // 骁龙625省内存优化：PhoneConfigServer 按需启停，平时零后台监听线程
 
@@ -86,8 +78,6 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val config by preferences.configFlow.collectAsStateWithLifecycle(initialValue = LauncherConfig())
             val mediaState by MediaStateHolder.state.collectAsStateWithLifecycle()
-            val liveMapState by LiveGpsTracker.state.collectAsStateWithLifecycle()
-            val navGuidance by AmapGuidanceBridge.state.collectAsStateWithLifecycle()
             val assetRevision by CustomAssetStore.revision.collectAsStateWithLifecycle()
             val pkgTick = packageRefreshTrigger.longValue
 
@@ -158,8 +148,6 @@ class MainActivity : ComponentActivity() {
                 customWallpaper = customWallpaper,
                 apps = apps,
                 mediaState = mediaState,
-                liveMapState = liveMapState,
-                navGuidance = navGuidance,
                 vehicleState = vehicleState,
                 serverUrl = serverUrl,
                 onNavAction = { AppRepository.launchNavigation(this@MainActivity, it, config.preferredNavPackage) },
@@ -264,9 +252,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        if (LiveGpsTracker.hasPermission(this)) {
-            LiveGpsTracker.start(this)
-        }
     }
 
     override fun onPause() {
@@ -275,8 +260,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        LiveGpsTracker.stop()
-        AmapGuidanceBridge.unregister(this)
         runCatching { unregisterReceiver(packageReceiver) }
         runCatching { configServer?.stop() }
         super.onDestroy()
